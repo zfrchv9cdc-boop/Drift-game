@@ -1,0 +1,146 @@
+// The endless land, as pure functions of world position. No three.js here: a background worker runs this same file.
+/* ---------- noise ---------- */
+export function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const P = new Uint8Array(512), GX = new Float32Array(256), GY = new Float32Array(256);
+{ const r = rng(62), p = [...Array(256).keys()]; for (let i = 255; i > 0; i--) { const j = (r() * (i + 1)) | 0; [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) P[i] = p[i & 255]; for (let i = 0; i < 256; i++) { const a = r() * 6.2832; GX[i] = Math.cos(a); GY[i] = Math.sin(a); } }
+const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+// gradient noise, about -0.7..0.7; per > 0 makes it tile
+export function noise(x, y, per = 256) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, m = v => ((v % per) + per) % per & 255;
+  const a = m(x0), b = m(x0 + 1), c = m(y0), d = m(y0 + 1);
+  const g = (i, j, dx, dy) => { const h = P[P[i] + j]; return GX[h] * dx + GY[h] * dy; };
+  const u = fade(fx), v = fade(fy);
+  const n0 = g(a, c, fx, fy), n1 = g(b, c, fx - 1, fy), n2 = g(a, d, fx, fy - 1), n3 = g(b, d, fx - 1, fy - 1);
+  return (n0 + (n1 - n0) * u) * (1 - v) + (n2 + (n3 - n2) * u) * v;
+}
+export function fbm(x, y, oct = 4, per = 256) { let s = 0, a = 1, n = 0; for (let i = 0; i < oct; i++) { s += a * noise(x, y, per); n += a; a *= .5; x *= 2; y *= 2; per *= 2; } return s / n; }
+export const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+
+
+export const N = 512, CELL = 2, SIZE = N * CELL, HALF = SIZE / 2, TILE = 64, TM = TILE * CELL, EDGE = 1e9;   // a 1 km window that wraps round as the car moves
+export const WATER = 3;                               // every stream and lake shares one level, so one mirror serves them all
+const hash = (a, b = 0) => { let t = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0; t = Math.imul(t ^ (t >>> 13), 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
+
+/* ---------- the track: it wanders for ever along z ---------- */
+export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)); };
+export const trackDir = z => Math.atan2(trackX(z + 1.5) - trackX(z - 1.5), 3);
+// streams cross the track every 760 m or so
+const streamZ = j => j * 760 + 330 + 240 * hash(j, 5), streamAt = (j, x) => streamZ(j) + 85 * noise(x * .0055, j * 3.17) + 14 * noise(x * .024, j * 1.7);
+export function stream(x, z) { let d = 1e9; const j0 = Math.floor((z - 330) / 760); for (let j = j0 - 1; j <= j0 + 1; j++) { const e = Math.abs(z - streamAt(j, x)); if (e < d) d = e; } return d; }
+// lakes sit in a loose grid and keep clear of the track
+const LG = 470, lakeMemo = new Map();
+function lake(i, j) { const k = i * 100003 + j; let l = lakeMemo.get(k); if (l !== undefined) return l; l = null;
+  if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.25 + 16; if (Math.abs(x - t) < need + 50) x = t + side * need; if (Math.abs(z) > 90) l = { x, z, R, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
+  if (lakeMemo.size > 900) lakeMemo.clear(); lakeMemo.set(k, l); return l; }
+export function lakesNear(x, z, R = 700) { const o = []; for (let i = Math.floor((x - R) / LG); i <= Math.floor((x + R) / LG); i++) for (let j = Math.floor((z - R) / LG); j <= Math.floor((z + R) / LG); j++) { const l = lake(i, j); if (l) o.push(l); } return o; }
+
+/* ---------- stretches of old tarmac road, and open sand like the Chara Sands of Siberia ---------- */
+export const tarBand = k => [k * 1500 + 900 + 160 * (hash(k, 71) - .5), 110 + 90 * hash(k, 72)], duneBand = k => [k * 3600 + 2300 + 200 * (hash(k, 81) - .5), 230 + 90 * hash(k, 82)];
+export const tarAt = z => { const b = tarBand(Math.round((z - 900) / 1500)); return smooth(b[1] + 4, b[1] - 4, Math.abs(z - b[0])); };
+export const duneAt = (x, z) => { const b = duneBand(Math.round((z - 2300) / 3600)); return smooth(b[1] + 34, b[1] - 34, Math.abs(z - b[0] + 30 * Math.sin(x * .021) + 14 * Math.sin(x * .057))); };
+
+/* ---------- height ---------- */
+const hills = (x, z) => 12 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011));
+export const farHeight = (x, z) => { const h = hills(x, z) ; return h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; };
+function base(x, z, lk) {          // rolling moraine that dips to the water at streams and lakes
+  let h = hills(x, z); h = h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; h += 1.1 * noise(x * .045, z * .045) + .35 * noise(x * .14, z * .14);
+  const du = duneAt(x, z); if (du > 0) { const w = x * .8 + z * .6 + 14 * noise(x * .012, z * .012), r = 1 - Math.abs(noise(w * .021, (z * .8 - x * .6) * .007 + 5)) * 2.1; h += du * (1.2 + 6.5 * Math.max(0, r) ** 1.6 + .5 * noise(x * .06, z * .06)); }
+  h = lerp(h, WATER + 1.5 + .4 * noise(x * .03, z * .03), smooth(150, 16, stream(x, z)));
+  for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z); if (e < l.R * 2.4) h = lerp(h, WATER + 1.4, smooth(l.R * 2.4, l.R * 1.1, e)); }
+  const s = Math.hypot(x - trackX(z), z); return s < 95 ? lerp(h, 6.4 + .3 * noise(x * .05, z * .05), smooth(95, 28, s)) : h;
+}
+const prof = new Map();
+function trackY(i) {              // graded height of the track every 3 m
+  let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -5; o <= 5; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
+  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 11) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3); y = lerp(y, WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
+}
+/* ---------- places beside the track ---------- */
+const KINDS = ['wreck', 'cabin', 'camp', 'tower', 'village', 'chapel', 'sawmill', 'wreck', 'cabin'], RAD = { cabin: 15, village: 50, sawmill: 27, jetty: 13, tower: 13, camp: 19, wreck: 9, chapel: 16 }, siteMemo = new Map();
+export function siteAt(k) { let s = siteMemo.get(k); if (s) return s;
+  if (k === 0) { const z = -14, x = trackX(z) - 27; s = { k, id: 'cabin', x, z, yaw: .9, r: 15, y: 6.4 }; }
+  else { let z = k * 420 + 150 * (hash(k, 2) - .5), id = KINDS[(hash(k, 9) * KINDS.length) | 0]; const side = hash(k, 4) > .5 ? 1 : -1; if (stream(trackX(z), z) < 90) z += 130; let r = RAD[id], x = trackX(z) + side * (r + 10) / Math.cos(trackDir(z));
+    const near = lakesNear(x, z, 200).find(l => Math.abs(l.z - z) < 120 && Math.abs(l.x - trackX(l.z)) < l.R * 1.25 + 40); let yaw = side > 0 ? -1.57 : 1.57, y;
+    if (near) { id = 'jetty'; r = 13; const d = near.x > trackX(near.z) ? 1 : -1; x = near.x - d * near.R * .98; z = near.z; yaw = d > 0 ? 1.57 : -1.57; y = WATER + .7; } else y = Math.max(WATER + 1.3, base(x, z, lakesNear(x, z, 260)));
+    s = { k, id, x, z, yaw, r, y }; }
+  if (siteMemo.size > 400) siteMemo.clear(); siteMemo.set(k, s); return s; }
+
+/* ---------- the window: arrays indexed by world sample modulo N ---------- */
+export const H = new Float32Array(N * N), SURF = new Float32Array(N * N * 4), TREES = new Uint8Array(N * N), KIND = new Uint8Array(N * N);   // SURF: offset from the track centre, stoniness, distance, mud; KIND 2 = ice
+export const tileOf = v => Math.floor(v / TM);
+export function makeTile(tx, tz) {
+  const n = TILE * TILE, h = new Float32Array(n), sf = new Float32Array(n * 4), tr = new Uint8Array(n), kd = new Uint8Array(n), x0 = tx * TM, z0 = tz * TM, cx = x0 + TM / 2, cz = z0 + TM / 2;
+  const lk = lakesNear(cx, cz, 330), st = []; for (let k = Math.floor((cz - 260) / 420) - 1; k <= Math.ceil((cz + 260) / 420) + 1; k++) { const s = siteAt(k); if (Math.abs(s.x - cx) < TM / 2 + s.r * 2.2 && Math.abs(s.z - cz) < TM / 2 + s.r * 2.2) st.push(s); }
+  // nearest point of the track for every sample within 30 m of it
+  const D = new Float32Array(n).fill(60), L = new Float32Array(n), Y = new Float32Array(n);
+  for (let i = Math.floor((z0 - 40) / 3); i <= (z0 + TM + 40) / 3; i++) { const az = i * 3, ax = trackX(az), bx = trackX(az + 3), dx = bx - ax, len2 = dx * dx + 9, len = Math.sqrt(len2), ya = trackY(i), yb = trackY(i + 1), mx = Math.min(ax, bx) - 30, Mx = Math.max(ax, bx) + 30; if (Mx < x0 || mx > x0 + TM) continue;
+    for (let j = Math.max(0, Math.ceil((az - 30 - z0) / CELL)); j <= Math.min(TILE - 1, (az + 33 - z0) / CELL); j++) for (let q = Math.max(0, Math.ceil((mx - x0) / CELL)); q <= Math.min(TILE - 1, (Mx - x0) / CELL); q++) { const px = x0 + q * CELL - ax, pz = z0 + j * CELL - az, t = clamp((px * dx + pz * 3) / len2, 0, 1), e = Math.hypot(px - dx * t, pz - 3 * t), o = j * TILE + q; if (e < D[o]) { D[o] = e; L[o] = (dx * pz - 3 * px) / len; Y[o] = lerp(ya, yb, t); } } }
+  for (let j = 0, o = 0; j < TILE; j++) for (let q = 0; q < TILE; q++, o++) {
+    const x = x0 + q * CELL, z = z0 + j * CELL, d = D[o]; let y = base(x, z, lk);
+    for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 2) y = lerp(y, s.y, smooth(s.r * 2, s.r * 1.05, e)); }
+    const cut = smooth(19, 3.2, d); if (d < 30) y = lerp(y, Y[o], cut);
+    // water: how far below the common level the bed lies (negative = dry land)
+    let b = (3.4 + 2.2 * noise(x * .03, z * .03) - stream(x, z)) * .16, fr = 0; for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z) + l.R * (.42 * noise(x * .011 + l.x, z * .011) + .14 * noise(x * .034, z * .034 + l.z)), c = (l.R - e) * .06; if (c > b) { b = c; fr = l.frozen; } }
+    let ice = false; if (b > -1.6) { const wade = d < 7; y = b < 0 ? lerp(y, Math.min(y, WATER + .45), smooth(-1.6, -.15, b) * (1 - cut)) - (wade ? 0 : .45 * smooth(-.2, 0, b)) : wade ? Math.min(y, WATER - .12) : WATER - Math.min(.12 + b * 1.15, 1.5); ice = b > .02 && !wade && (b < .14 + .4 * Math.max(0, noise(x * .03, z * .03)) || fr > .5 + .9 * noise(x * .014, z * .014)); if (ice) y = WATER + .05; }
+    h[o] = y; kd[o] = ice ? 2 : 0; const ta = tarAt(z), du = duneAt(x, z), dry = (1 - du) * (1 - ta * smooth(4.6, 3.2, d));
+    const on = smooth(3.4, 1.6, d), low = smooth(9.5, 5.2, y) * smooth(WATER, WATER + .3, y), wet = ice ? 0 : 1, shore = smooth(WATER + .75, WATER + .15, y) * smooth(-.35, .1, noise(x * .03, z * .03));
+    sf[o * 4] = d < 60 ? L[o] : 60; sf[o * 4 + 2] = d; sf[o * 4 + 3] = wet * Math.max(on * smooth(-.12, .14, noise(z * .021, 5.3) + .5 * (low - .4)), shore * .9, .8 * smooth(.42, .56, noise(x * .012 + 30, z * .012)) * low) * dry;
+    sf[o * 4 + 1] = clamp(smooth(.16, .42, noise(x * .017 + 60, z * .017)) + .7 * smooth(.2, .5, noise(z * .033, 21)) * smooth(6, 2, d), 0, 1) * wet * dry;
+    // trees crowd the track in narrow places and stand back in others
+    const gap = 3.7 + 7 * smooth(-.1, .4, noise(z * .011, 33)) + 1.6 * ta; let t = smooth(-.34, .0, fbm(x * .0052 + 20, z * .0052, 3)) * (.55 + .45 * smooth(-.3, .3, noise(x * .03, z * .03 + 9))); t = Math.max(t, .85 * smooth(26, 8, d)) * smooth(gap, gap + 1.6, d) * smooth(WATER + .5, WATER + .95, y);
+    for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 1.5) t *= smooth(s.r * .95, s.r * 1.4, e); } t *= smooth(12, 26, Math.hypot(x - trackX(0), z)) * (1 - smooth(.15, .6, du)); tr[o] = t * 255;
+  }
+  return { tx, tz, h, sf, tr, kd };
+}
+const M1 = N - 1, slot = t => ((t % (N / TILE)) + N / TILE) % (N / TILE);
+export const have = new Map();     // slot -> "tx,tz" of the tile that lives there
+export function putTile(t) { const a = slot(t.tx) * TILE, b = slot(t.tz) * TILE; for (let j = 0; j < TILE; j++) { const o = (b + j) * N + a, k = j * TILE; H.set(t.h.subarray(k, k + TILE), o); SURF.set(t.sf.subarray(k * 4, (k + TILE) * 4), o * 4); TREES.set(t.tr.subarray(k, k + TILE), o); KIND.set(t.kd.subarray(k, k + TILE), o); } have.set(slot(t.tz) * 64 + slot(t.tx), t.tx + ',' + t.tz); return [a, b]; }
+export function missing(x, z) { const cx = tileOf(x - TM / 2) + 1, cz = tileOf(z - TM / 2) + 1, h = N / TILE / 2, o = []; for (let j = cz - h; j < cz + h; j++) for (let i = cx - h; i < cx + h; i++) if (have.get(slot(j) * 64 + slot(i)) !== i + ',' + j) o.push([i, j, Math.hypot((i + .5) * TM - x, (j + .5) * TM - z)]); return o.sort((a, b) => a[2] - b[2]); }
+// is the real land there yet for this square, or still what lay a kilometre back?
+export function landed(x0, z0, size) { for (let j = tileOf(z0 - 4); j <= tileOf(z0 + size + 4); j++) for (let i = tileOf(x0 - 4); i <= tileOf(x0 + size + 4); i++) if (have.get(slot(j) * 64 + slot(i)) !== i + ',' + j) return false; return true; }
+export function fillSync(x, z) { for (const [i, j] of missing(x, z)) putTile(makeTile(i, j)); }
+
+// cubic B-spline sample; the terrain shader does exactly the same, so wheels touch what you see
+export function heightAt(x, z) {
+  x /= CELL; z /= CELL; const i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j;
+  const w0 = (1 - a) ** 3 / 6, w1 = (3 * a * a * a - 6 * a * a + 4) / 6, w3 = a * a * a / 6, w2 = 1 - w0 - w1 - w3, v0 = (1 - b) ** 3 / 6, v1 = (3 * b * b * b - 6 * b * b + 4) / 6, v3 = b * b * b / 6, v2 = 1 - v0 - v1 - v3;
+  const A = i - 1 & M1, B = i & M1, C = i + 1 & M1, E = i + 2 & M1, row = jj => { const o = (jj & M1) * N; return w0 * H[o + A] + w1 * H[o + B] + w2 * H[o + C] + w3 * H[o + E]; };
+  return v0 * row(j - 1) + v1 * row(j) + v2 * row(j + 1) + v3 * row(j + 2);
+}
+const four = (x, z) => { x /= CELL; z /= CELL; const i = Math.floor(x), j = Math.floor(z); F[0] = x - i; F[1] = z - j; const o = (j & M1) * N, p = (j + 1 & M1) * N; K[0] = o + (i & M1); K[1] = o + (i + 1 & M1); K[2] = p + (i & M1); K[3] = p + (i + 1 & M1); }, F = [0, 0], K = [0, 0, 0, 0];
+export function heightFast(x, z) { four(x, z); const a = F[0], b = F[1]; return (H[K[0]] * (1 - a) + H[K[1]] * a) * (1 - b) + (H[K[2]] * (1 - a) + H[K[3]] * a) * b; }
+export function normalAt(x, z, out) { const e = .3; return out.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize(); }
+export function forestAt(x, z) { return TREES[(Math.round(z / CELL) & M1) * N + (Math.round(x / CELL) & M1)] / 255; }
+
+/* ---------- what the tyres are on ---------- */
+// The old wheel ruts of the track, rocks and roots included; identical in the shader (trailDY)
+export function trailDY(lat, s, d, mud, stony = 0) {
+  if (d > 2.6) return 0; const a = Math.abs(lat), n = .5 + .5 * Math.sin(s * .21 + 3 * Math.sin(s * .05)), f = 1 - smooth(1.9, 2.6, d), root = Math.sin(s * .9 + lat * .55 + 2 * Math.sin(s * .13));
+  return f * (-(.045 + .13 * mud) * (.5 + .9 * n) * Math.exp(-(((a - .80) / .23) ** 2)) + .045 * Math.exp(-((a / .34) ** 2)) + .06 * Math.exp(-(((a - 1.45) / .24) ** 2)) + (.012 + .03 * mud) * Math.sin(s * 1.7 + lat * 1.3) * Math.sin(s * .63) + .075 * stony * smooth(.90, 1, root));
+}
+export const cond = { wet: 0, snow: .2 };           // set by the weather
+//            snow  mud   ice  trail water floor tarmac sand
+const GRIP = [.62, .60, .16, .74, .55, .80, 1.08, .66], SOFT = [1, .9, 0, .16, .5, .35, 0, .72], ROUGH = [.2, .5, .03, .3, .3, 1, .05, .15];
+export function surfaceAt(x, z, out = {}) {
+  four(x, z); const a = F[0], b = F[1], w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, k0 = K[0] * 4, k1 = K[1] * 4, k2 = K[2] * 4, k3 = K[3] * 4, at = c => SURF[k0 + c] * w0 + SURF[k1 + c] * w1 + SURF[k2 + c] * w2 + SURF[k3 + c] * w3;
+  const near = K[(a > .5 ? 1 : 0) + (b > .5 ? 2 : 0)], d = at(2), mud = at(3), st = at(1), h = H[K[0]] * w0 + H[K[1]] * w1 + H[K[2]] * w2 + H[K[3]] * w3; let t;
+  if (KIND[near] & 2) t = 2; else if (h < WATER - .04) t = 4; else if (mud > .5) t = 1; else if (d < 2.1) t = 3; else t = TREES[near] > 110 && noise(x * .06, z * .06) > -.12 ? 5 : 0;
+  const ta = tarAt(z); if (t !== 2 && t !== 4) { if (ta > .5 && d < 2.85) t = 6; else if (duneAt(x, z) > .5) t = 7; }
+  const sn = t === 4 || t === 2 ? cond.snow * .4 : cond.snow, wt = cond.wet;
+  out.type = t; out.grip = GRIP[t] * (1 - .14 * sn * (t !== 0 ? 1 : 0)) * (1 - (t === 1 ? .16 : t === 2 ? .3 : .08) * wt); out.soft = clamp(SOFT[t] + (t === 3 || t === 5 ? .32 * sn : 0) + (t === 1 || t === 3 ? .12 * wt : 0), 0, 1.1); out.rough = ROUGH[t] + .8 * st * (t > 1 && t !== 2 ? 1 : .4); out.deep = t === 4 ? WATER - h : 0; out.mud = mud; out.dy = trailDY(at(0), z, d, clamp(mud, 0, 1), st) * (1 - .93 * ta); return out;
+}
+
+/* ---------- long shadows of hills and forest, for any sun ---------- */
+export function bakeSun(sx, sy, sz, cx, cz) {   // returns slope+light and shadow-height textures for the whole window
+  const hx = Math.abs(sx) >= Math.abs(sz), M = hx ? sx : sz, m = (hx ? sz : sx) / Math.abs(M || 1e-6), drop = CELL * sy / Math.abs(M || 1e-6), step = CELL * Math.hypot(1, m), dir = M > 0 ? 1 : -1, i0 = Math.round(cx / CELL) - N / 2, j0 = Math.round(cz / CELL) - N / 2;
+  const at = (a, b) => hx ? (b + j0 & M1) * N + (a + i0 & M1) : (a + j0 & M1) * N + (b + i0 & M1), S = new Float32Array(N * N), D = new Float32Array(N * N), vis = new Float32Array(N * N);
+  for (let k = 0; k < N; k++) { const a = dir > 0 ? N - 1 - k : k; for (let b = 0; b < N; b++) { const o = at(a, b), wi = o & M1, wj = o >> 9; let s = H[o], d = 0; const pa = a + dir; if (pa >= 0 && pa < N) { const pb = clamp(b + m, 0, N - 1.001), i = pb | 0, f = pb - i, u = at(pa, i), v = at(pa, i + 1), up = S[u] * (1 - f) + S[v] * f - drop; if (up > s) { s = up; d = D[f < .5 ? u : v] + step; } }
+    // crowns throw broken shade: the canopy is a rough surface with holes in it
+    const t = TREES[o]; let c = 0; if (t > 40) { const r = hash(wi, wj); if (r < t / 255 * .24) c = H[o] + 6 + 8 * hash(wj, wi + 7); }
+    const pen = .15 + d * .03; vis[o] = 1 - smooth(-.25 * pen, pen, s - H[o] - .03) * (1 - .30 * smooth(12, 60, d)); S[o] = Math.max(s, c); if (c > s) D[o] = 0; else D[o] = d; } }
+  const slope = new Float32Array(N * N * 4), shade = new Float32Array(N * N * 2);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i, l = j * N + (i - 1 & M1), r = j * N + (i + 1 & M1), u = (j - 1 & M1) * N + i, v = (j + 1 & M1) * N + i;
+    slope[o * 4] = (H[r] - H[l]) / (2 * CELL); slope[o * 4 + 1] = (H[v] - H[u]) / (2 * CELL); slope[o * 4 + 2] = (vis[o] * 4 + 2 * (vis[l] + vis[r] + vis[u] + vis[v]) + vis[(j - 1 & M1) * N + (i - 1 & M1)] + vis[(j - 1 & M1) * N + (i + 1 & M1)] + vis[(j + 1 & M1) * N + (i - 1 & M1)] + vis[(j + 1 & M1) * N + (i + 1 & M1)]) / 16; slope[o * 4 + 3] = clamp(((H[l] + H[r] + H[u] + H[v]) / 4 - H[o]) * .5, -1, 1); shade[o * 2] = S[o]; shade[o * 2 + 1] = H[o]; }
+  return { slope, shade };
+}

@@ -8,6 +8,82 @@ import * as W from './world.js';
 const heightAt = W.heightAt ?? (() => 0);
 const patch = W.patch ?? (m => m);
 const SITES = W.sites ?? [], ROAD = W.roadPts ?? [], RAIL = W.railPts ?? [];
+const SKYU = W.U ?? {};
+const NIGHT = { value: 0 };   // 1 at night: rooms behind windows light up, lamps go HDR
+
+/* ---------- interior mapping for windows ----------
+   Each pane is a thin glass box. Its vertices carry the pane centre (aKey) and half size (aSz), so the
+   fragment shader ray-traces a box room behind the glass in the pane's own tangent space. No extra geometry. */
+const WIN_VS = /* glsl */`
+attribute vec3 aKey; attribute vec2 aSz;
+varying vec3 vKey; varying vec2 vSz; varying vec3 vIW; varying vec3 vIN;`;
+const WIN_VS_MAIN = 'vKey=aKey; vSz=aSz; vIW=(modelMatrix*vec4(transformed,1.)).xyz; vIN=normalize((modelMatrix*vec4(objectNormal,0.)).xyz);';
+const WIN_FS = /* glsl */`
+uniform vec3 uIZen,uIHor,uIGlow,uISun; uniform float uINight;
+varying vec3 vKey; varying vec2 vSz; varying vec3 vIW; varying vec3 vIN;
+float wh(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }
+const float RW=1.7, RB=-1.3, RT=1.3, RD=2.9;   // room half width, floor, ceiling, depth (m, from the glass)
+// o: point on the glass (u,v); d: view ray in room axes (u,v,depth into room); sd: room seeds; lit: 0/1 lamp on
+vec3 room(vec2 o, vec3 d, vec3 sd, float lit){
+  d=vec3(abs(d.x)<1e-3?1e-3:d.x, abs(d.y)<1e-3?1e-3:d.y, max(d.z,1e-3));
+  float sx=d.x>0.?(RW-o.x)/d.x:(-RW-o.x)/d.x, sy=d.y>0.?(RT-o.y)/d.y:(RB-o.y)/d.y, sz=RD/d.z;
+  float s=min(sz,min(sx,sy));
+  vec3 q=vec3(o,0.)+s*d;
+  vec3 wall=sd.x<.2?vec3(.55,.42,.29):sd.x<.4?vec3(.2,.38,.36):sd.x<.6?vec3(.62,.44,.2):sd.x<.8?vec3(.44,.17,.12):vec3(.66,.64,.58);
+  vec3 cush=sd.z<.33?vec3(.6,.15,.1):sd.z<.66?vec3(.8,.6,.25):vec3(.2,.45,.4);
+  vec3 floorC=sd.y<.5?vec3(.26,.15,.08):vec3(.42,.36,.29);
+  vec3 L=vec3((sd.y-.5)*.6,RT-.5,1.4);
+  // curtain drawn beside the glass, a little in front of the room
+  float zc=.22/d.z; vec2 pc=o+d.xy*zc;
+  if(sd.z>.5&&abs(pc.x)>.45&&abs(pc.x)<.9&&pc.y>RB&&pc.y<RT) return vec3(.5,.14,.1)*(.7+.3*sin(pc.x*38.));
+  vec3 alb=wall;
+  if(s==sz){   // back wall with a cupboard
+    float cx0=(sd.y-.5)*1.1;
+    if(abs(q.x-cx0)<.55&&q.y<RB+1.9) alb=vec3(.27,.16,.08)*(abs(q.x-cx0)<.03?.5:1.);
+  } else if(s==sx){   // side wall with a cushioned bench
+    if(q.y<RB+.45&&q.z>.2&&q.z<1.6) alb=cush; else if(q.y<RB+.1) alb*=.6;
+  } else if(d.y<0.){  // floor with a patterned rug
+    alb=floorC;
+    if(abs(q.x)<.9&&q.z>.7&&q.z<2.2){
+      vec2 t=vec2((q.x+.9)/1.8,(q.z-.7)/1.5); float e=min(min(t.x,1.-t.x),min(t.y,1.-t.y)), dm=abs(t.x-.5)+abs(t.y-.5);
+      vec3 rc=sd.y<.5?vec3(.5,.13,.07):vec3(.12,.2,.38);
+      alb=e<.06?vec3(.8,.62,.3):dm<.2?vec3(.85,.7,.45):dm<.38?rc:vec3(.35,.12,.08);
+    }
+  } else {
+    alb=wall*.9;   // ceiling
+    if(length(q.xz-L.xz)<.14&&lit>0.) return vec3(7.,4.2,1.8)*lit;   // hanging lamp bulb
+  }
+  float ld=dot(q-L,q-L);
+  vec3 lampI=vec3(1.,.58,.28)*(3.2/(1.+1.6*ld))*lit;
+  vec3 amb=mix(uIHor*(.15+.3*exp(-q.z*.7)),vec3(.012,.014,.03),uINight);
+  return alb*(amb+lampI);
+}`;
+const WIN_FS_MAIN = /* glsl */`{
+  vec3 n=normalize(vIN);
+  vec3 uu=normalize(cross(vec3(0.,1.,0.),n)), vv=cross(n,uu);
+  vec3 D=normalize(vIW-cameraPosition);
+  vec3 rel=vIW-vKey;
+  float pu=dot(rel,uu), pv=dot(rel,vv), dn=max(-dot(D,n),.05);
+  vec3 sd=vec3(wh(vKey),wh(vKey+vec3(7.1,3.3,5.7)),wh(vKey+vec3(1.9,8.3,4.1)));
+  float lit=step(wh(vKey+vec3(2.7,9.1,6.3)),.6)*uINight;   // about 60% of rooms are lit at night
+  vec3 inter=room(vec2(pu,pv),vec3(dot(D,uu),dot(D,vv),dn),sd,lit);
+  float F=.04+.96*pow(1.-clamp(dn,0.,1.),5.);
+  vec3 R=reflect(D,n); float up=max(R.y,0.);
+  vec3 skyR=mix(uIHor,uIZen,1.-exp(-up*3.6))+uIGlow*(.34*pow(max(dot(R,uISun),0.),5.)*exp(-up*2.4));
+  vec3 col=inter*(1.-F)+skyR*F;
+  col*=1.-.18*step(.55,wh(floor(vIW*1.7)));   // slight dirt on the glass
+  float fr=max(max(step(vSz.x-.07,abs(pu)),step(vSz.y-.07,abs(pv))),1.-step(.03,abs(pu)));   // frame and mullion
+  col=mix(col,outgoingLight*.9+vec3(.02),fr);
+  gl_FragColor=vec4(col,1.);
+}`;
+const WIN_EDITS = [
+  ['vertexShader', 'common', WIN_VS, 'before'],
+  ['vertexShader', 'worldpos_vertex', WIN_VS_MAIN, 'after'],
+  ['fragmentShader', 'common', WIN_FS, 'before'],
+  ['fragmentShader', 'opaque_fragment', WIN_FS_MAIN, 'replace'],
+];
+// glowing light point in world space (for the lead's beams and halos)
+function glowAt(cx, M, x, y, z, power, color) { const p = new THREE.Vector3(x, y, z).applyMatrix4(M); cx.glows.push({ x: p.x, y: p.y, z: p.z, power, color }); }
 
 /* ---------- small helpers ---------- */
 function rng(seed) { return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -101,7 +177,11 @@ function makeMaterials() {
     sign1: std({ map: signTex('وادي رم', 'Wadi Rum'), roughness: .6 }),
     sign2: std({ map: signTex('العقبة', 'Aqaba'), roughness: .6 }),
     sign3: std({ map: signTex('محطة الحجاز', 'Hejaz Station'), roughness: .6 }),
-    win: std({ color: 0x20262c, roughness: .3, emissive: 0xffb55a, emissiveIntensity: 0 }),
+    win: patch(new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: .3 }), 'props-win', WIN_EDITS,
+      { uIZen: SKYU.uZen, uIHor: SKYU.uHor, uIGlow: SKYU.uGlow, uISun: SKYU.uSun, uINight: NIGHT }),
+    lamp: new THREE.MeshBasicMaterial({ color: 0xffc070 }),     // lanterns, station and door lamps (HDR at night)
+    head: new THREE.MeshBasicMaterial({ color: 0xfff2dc }),     // locomotive headlight
+    ember: new THREE.MeshBasicMaterial({ color: 0xff6619 }),    // fire embers
     void: std({ color: 0x2a1e16, roughness: 1 }),
     water: std({ color: 0x0d2a33, roughness: .08 }),
     glow: basic({ map: T.glow, color: 0xffa050, opacity: .9 }),
@@ -122,6 +202,17 @@ const cone = (r, h, s) => new THREE.ConeGeometry(r, h, s, 1);
 const tor = (r, t, a, b) => new THREE.TorusGeometry(r, t, a, b);
 // add a geometry to the object transform O with local offset and rotation/scale
 function part(ch, key, g, O, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) { ch.add(key, g, mul(O, tm(x, y, z, rx, ry, rz, sx, sy, sz))); }
+// window pane on a wall: its outer face points along local +z, turned by ry about y (0 front, PI back, ±PI/2 sides)
+function pane(ch, O, x, y, z, ry, w, h) {
+  const M = mul(O, tm(x, y, z, 0, ry, 0)), c = new THREE.Vector3().applyMatrix4(M);
+  ch.paneAdd('win', bx(w, h, .06), M, [c.x, c.y, c.z, w / 2, h / 2]);
+}
+// lantern on a bracket: an HDR globe, recorded as a glow point
+function lamp(cx, ch, O, x, y, z, power = 1, col = '#ffc070') {
+  part(ch, 'iron', bx(.06, .06, .3), O, x, y + .15, z - .15);
+  part(ch, 'lamp', sph(.16, cx.Q ? 10 : 7, 6), O, x, y, z);
+  glowAt(cx, O, x, y, z, power, col);
+}
 // tapered cylinder from a to b (object-local points)
 function tube(ch, key, O, a, b, ra, rb, sides) {
   const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(); if (L < 1e-4) return;
@@ -138,12 +229,13 @@ function grid(nu, nv, f) {
   g.setIndex(I); g.computeVertexNormals(); return g;
 }
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _nm = new THREE.Matrix3();
-function addGeo(a, g, M) {
+function addGeo(a, g, M, kv) {
   const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, nm = _nm.getNormalMatrix(M), base = a.v, n = P.count;
   for (let k = 0; k < n; k++) {
     _v.fromBufferAttribute(P, k).applyMatrix4(M); a.p.push(_v.x, _v.y, _v.z);
     _n.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); a.n.push(_n.x, _n.y, _n.z);
     a.uv.push(U ? U.getX(k) : 0, U ? U.getY(k) : 0);
+    if (kv) a.k.push(...kv);   // pane centre xyz and half size xy, for interior mapping
   }
   const I = g.index;
   if (I) for (let k = 0; k < I.count; k++) a.i.push(base + I.getX(k)); else for (let k = 0; k < n; k++) a.i.push(base + k);
@@ -153,13 +245,19 @@ function toGeo(a) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(a.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(a.n, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(a.uv, 2)); g.setIndex(new THREE.Uint32BufferAttribute(a.i, 1));
+  if (a.k.length) {
+    const kc = [], ks = [];
+    for (let k = 0; k < a.k.length; k += 5) { kc.push(a.k[k], a.k[k + 1], a.k[k + 2]); ks.push(a.k[k + 3], a.k[k + 4]); }
+    g.setAttribute('aKey', new THREE.Float32BufferAttribute(kc, 3)); g.setAttribute('aSz', new THREE.Float32BufferAttribute(ks, 2));
+  }
   return g;
 }
 // one site (or road/rail group): merged geometry per material, plus instanced repeats
 class Chunk {
   constructor() { this.geo = new Map(); this.inst = new Map(); }
-  acc(key) { let a = this.geo.get(key); if (!a) this.geo.set(key, a = { p: [], n: [], uv: [], i: [], v: 0 }); return a; }
+  acc(key) { let a = this.geo.get(key); if (!a) this.geo.set(key, a = { p: [], n: [], uv: [], i: [], k: [], v: 0 }); return a; }
   add(key, g, M) { addGeo(this.acc(key), g, M); }
+  paneAdd(key, g, M, kv) { addGeo(this.acc(key), g, M, kv); }
   tri(key, a, b, c) {
     const A = this.acc(key), e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
@@ -289,6 +387,7 @@ function addFire(cx, parent, M, ph) {
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 4.5).rotateX(-Math.PI / 2), cx.MAT.glow);
   placeAt(disc, mul(M, tm(0, .05, 0))); parent.add(disc);
   cx.anim.fires.push({ flames, disc, ph });
+  glowAt(cx, M, 0, .9, 0, 3, '#ff9a40');
 }
 
 // steam locomotive, origin on rail top, nose along +z
@@ -306,12 +405,16 @@ function loco(cx, ch, O) {
   part(ch, 'iron', bx(1.6, .18, .2), O, 0, .85, 4.2);
   for (const z of [-1.2, 0, 1.2]) for (const sx of [-1, 1]) part(ch, 'paint', cyl(.55, .55, .16, S), O, sx * 1.05, .55, z, 0, 0, Math.PI / 2);
   for (const z of [2.9, -2.6]) for (const sx of [-1, 1]) part(ch, 'paint', cyl(.42, .42, .16, S), O, sx * 1, .42, z, 0, 0, Math.PI / 2);
+  part(ch, 'head', sph(.3, S, 6), O, 0, 1.95, 3.05);   // headlight on the smokebox
+  glowAt(cx, O, 0, 1.95, 3.1, 2, '#fff2dc');
 }
 function wagon(cx, ch, O, z) {
   const S = cx.Q ? 12 : 8;
   part(ch, 'iron', bx(2.3, 1.5, 5.4), O, 0, 1.45, z);
   part(ch, 'iron', bx(2.4, .25, 5.6), O, 0, .6, z);
   for (const dz of [-1.9, 1.9]) for (const sx of [-1, 1]) part(ch, 'paint', cyl(.42, .42, .16, S), O, sx * .95, .42, z + dz, 0, 0, Math.PI / 2);
+  // three windows a side
+  for (const sx of [-1, 1]) for (const dz of [-1.8, 0, 1.8]) pane(ch, O, sx * 1.17, 1.75, z + dz, sx * Math.PI / 2, 1, .8);
 }
 
 /* ---------- sites ---------- */
@@ -348,8 +451,13 @@ function siteCamp(s, cx, ch, g) {
   const bc = ['#2f5f8a', '#a8402a', '#3c6b3c', '#8a7a3a'];
   [[-6.5, -1.5, .3], [-7.4, -.2, 1.1], [11.5, -2, 2]].forEach(([x, z, r], i) => ch.push('barrel', 'barrel', cx.PROTO.barrel, f.at(x, z, r, .475), new THREE.Color(bc[i % 4])));
   [[6, -9], [6.6, -8.6], [12, -9.5], [-12.8, 6]].forEach(([x, z]) => ch.push('tyre', 'rubber', cx.PROTO.tyre, f.at(x, z, x * .37, .11)));
-  // fire
+  // fire, with embers drifting above the logs
   addFire(cx, g, fo, 0);
+  const er = rng(41);
+  for (let i = 0; i < 14; i++) {
+    const a = er() * 6.283, d = .15 + er() * .6, k = .6 + er() * .6;
+    ch.push('ember', 'ember', cx.PROTO.ember, mul(fo, tm(Math.cos(a) * d, .08 + er() * .5, Math.sin(a) * d, 0, 0, 0, k, k, k)));
+  }
   // camels: resting and standing, some saddled
   [[-12, -6, .6, 1, 0], [-9.2, -8.3, 2.3, 1, 1], [-14.5, -1, -.8, 0, 0], [-15.8, -4.8, .3, 0, 1], [-12.8, -10.6, 1.8, 0, 0]]
     .forEach(([x, z, r, rest, sad], i) => camel(cx, g, f.X(x, z), f.Y(x, z), f.Z(x, z), s.yaw + r, !!rest, !!sad, i * 1.7));
@@ -365,15 +473,20 @@ function siteStation(s, cx, ch) {
   for (const z of [-7.1, 7.1]) part(ch, 'stone', bx(7, .5, .35), O, 0, 4.9, z);
   for (const x of [-3.4, 3.4]) part(ch, 'stone', bx(.35, .5, 14.6), O, x, 4.9, 0);
   for (const sx of [1, -1]) for (const z of [-4.5, -1.5, 1.5, 4.5]) {
-    part(ch, 'win', bx(.06, 1.7, 1.1), O, sx * 3.27, 2.5, z);
+    pane(ch, O, sx * 3.27, 2.5, z, sx > 0 ? Math.PI / 2 : -Math.PI / 2, 1.1, 1.7);
     part(ch, 'stone', bx(.14, .22, 1.4), O, sx * 3.3, 3.5, z);
   }
   part(ch, 'wood', bx(.06, 2.6, 1.2), O, 3.27, 1.3, 0);
+  for (const z of [-6.3, 6.3]) lamp(cx, ch, O, 3.6, 3.7, z, 1);   // wall lamps either side of the windows
   cx.colliders.push({ x: f.X(0, -4), z: f.Z(0, -4), r: 3.6 }, { x: f.X(0, 4), z: f.Z(0, 4), r: 3.6 });
   // platform beside the track, and a board facing the track
   part(ch, 'stone', bx(3.2, .6, 30), f.at(5.5, 0), 0, .3, 0);
   part(ch, 'sign3', bx(.12, 1, 3), f.at(3.6, -12), 0, 2.6, 0);
   for (const z of [-1.2, 1.2]) part(ch, 'iron', cyl(.05, .05, 2.2, 6), f.at(3.6, -12), 0, 1.1, z);
+  // lamp post at the platform edge
+  const fp = f.at(7.2, 6);
+  part(ch, 'iron', cyl(.06, .06, 4, 6), fp, 0, 2, 0);
+  lamp(cx, ch, fp, 0, 4.1, 0, 1);
   // water tower
   const wtw = f.at(-8, 6);
   for (const [x, z] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) part(ch, 'iron', cyl(.16, .16, 6.4, 6), wtw, x, 3.2, z);
@@ -404,7 +517,11 @@ function siteVillage(s, cx, ch) {
     for (const sz of [-1, 1]) part(ch, wall, bx(w + .3, .5, .14), O, 0, h + .5, sz * (d / 2 + .07));
     for (const sx of [-1, 1]) part(ch, wall, bx(.14, .5, d + .3), O, sx * (w / 2 + .07), h + .5, 0);
     part(ch, 'paint', bx(.9, 2, .06), O, -w * .22, 1, d / 2 + .03);
-    part(ch, 'win', bx(.8, .8, .06), O, w * .22, h * .62, d / 2 + .03);
+    // panes: front beside the door, two at the back, one on each side wall
+    pane(ch, O, w * .22, h * .58, d / 2 + .03, 0, .95, .85);
+    for (const sx of [-1, 1]) pane(ch, O, sx * w * .25, h * .58, -d / 2 - .03, Math.PI, .85, .85);
+    for (const sx of [-1, 1]) pane(ch, O, sx * (w / 2 + .03), h * .58, 0, sx * Math.PI / 2, .85, .85);
+    if (k % 2 === 0) lamp(cx, ch, O, -w * .22, 2.4, d / 2 + .25, 1);   // lamp over the door
     part(ch, 'tank', cyl(.85, .85, 1.3, S), O, -w * .2, h + .9, -d * .15);
     part(ch, 'tank', cone(.9, .45, S), O, -w * .2, h + 1.8, -d * .15);
     part(ch, 'iron', cyl(.03, .03, 1.1, 6), O, w * .3, h + .8, -d * .25);
@@ -545,7 +662,7 @@ function protos(Q) {
   [[.3, .14, .45], [.24, .36, .5], [.18, .52, .5], [.13, .64, .6]].forEach(([r, y, k]) => part(ch, 'stone', sph(1, S, 6), I4, 0, y, 0, 0, 0, 0, r, r * k, r));
   return {
     sleeper: bx(2.6, .16, .26), barrel: cyl(.42, .4, .95, S), tyre: tor(.3, .11, 8, Q ? 14 : 10).rotateX(Math.PI / 2),
-    cairn: toGeo(ch.acc('stone')), palmTrunk: pal.bark, palmFrond: pal.frond,
+    cairn: toGeo(ch.acc('stone')), palmTrunk: pal.bark, palmFrond: pal.frond, ember: sph(.045, 6, 4),
   };
 }
 function palmProto(Q) {
@@ -569,7 +686,13 @@ function palmProto(Q) {
 }
 
 function update(cx, time, night) {
-  cx.win.emissiveIntensity = night ? 1.6 : 0;
+  NIGHT.value = night ? 1 : 0;
+  // emissives: HDR values (above 1) at night so the bloom catches them
+  cx.MAT.lamp.color.setRGB(1, .75, .42).multiplyScalar(night ? 5 : 1.2);
+  cx.MAT.head.color.setRGB(1, .97, .85).multiplyScalar(night ? 8 : 1.5);
+  cx.MAT.ember.color.setRGB(1, .4, .1).multiplyScalar(night ? 6 : 1);
+  cx.MAT.flame.color.setRGB(1, .82, .5).multiplyScalar(night ? 4 : 1.2);
+  cx.MAT.glow.color.setRGB(1, .63, .31).multiplyScalar(night ? 3 : .8);
   for (const c of cx.anim.camels) {
     c.hg.rotation.x = .05 * Math.sin(time * .7 + c.ph);
     c.hg.rotation.z = .03 * Math.sin(time * .45 + c.ph * 1.7);
@@ -585,9 +708,9 @@ function update(cx, time, night) {
 
 export function makeProps(q) {
   const Q = q ? 1 : 0;
-  const MAT = makeMaterials();
+  const MAT = makeMaterials(); for (const k in MAT) if (MAT[k]?.isMaterial) MAT[k].name = k;
   const root = new THREE.Group(); root.name = 'props';
-  const cx = { Q, MAT, PROTO: protos(Q), colliders: [], anim: { camels: [], fires: [] }, tally: { t: 0 }, win: MAT.win };
+  const cx = { Q, MAT, PROTO: protos(Q), colliders: [], glows: [], anim: { camels: [], fires: [] }, tally: { t: 0 } };
   for (const id of Object.keys(SITE)) {
     const s = SITES.find(v => v.id === id); if (!s) continue;   // a missing site is skipped
     const g = new THREE.Group(); g.name = id; root.add(g);
@@ -600,6 +723,7 @@ export function makeProps(q) {
   return {
     group: root,
     colliders: cx.colliders,
+    glows: cx.glows.slice(0, 12),   // [{x,y,z,power,color}] world positions of fire, lamps and headlight
     tris: cx.tally.t,   // triangles drawn, instances counted
     update: (time, sunVec, night) => update(cx, time, !!night),   // sunVec is reserved for sun-driven shading
   };

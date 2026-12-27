@@ -1,6 +1,6 @@
 // Game engine: loading, loop, input, cameras, modes.
 import * as THREE from 'three';
-import { gates as gateList, posts, makeTextures, makeTerrain, makeRocks, makeScatter, makeSky, setTime as applyTime, sunAt, heightFast, rockHit, course, U, clamp, lerp, LITE, EDGE } from './world.js';
+import { TIMES, gates as gateList, posts, makeTextures, makeTerrain, makeRocks, makeScatter, makeSky, setTime as applyTime, sunAt, heightFast, rockHit, course, U, clamp, lerp, LITE, EDGE, POOL, loadSkies, addCasters, scatter, detail, surfaceAt } from './world.js';
 import { SPECS } from './specs.js';
 import { Vehicle, ruts, solids } from './physics.js';
 import { SandMap, SandFX } from './sand.js';
@@ -10,14 +10,17 @@ import { makeProps } from './props.js';
 import { Sound } from './audio.js';
 import { aiInput, DriftScore, Race, makeGates } from './race.js';
 import { Hud } from './hud.js';
+import { Cine } from './cine.js';
+import { makeWater } from './water.js';
+import { loadPBR } from './textures.js';
 
 const store = { get(k, d) { try { return localStorage.getItem('rum-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('rum-' + k, v); } catch {} } };
 const quality = LITE ? 'low' : 'high';
-const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: 1.75 }, low: { res: 1536, win: 64, cells: 330, grains: 5000, dust: 260, shadow: 2048, log: 140000, q: 0, px: 2 } }[quality];
+const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: 1.75 }, low: { res: 1536, win: 64, cells: 330, grains: 5000, dust: 260, shadow: 2048, log: 140000, q: 0, px: 1.6 } }[quality];
 const TICK = 1 / 240, keys = Object.keys(SPECS);
 const S = { car: SPECS[store.get('car')] ? store.get('car') : 'samum', time: store.get('time', 'golden'), quality, best: +store.get('best', 0) || 0, mode: 'menu', inGame: false, cam: +store.get('cam', 0) || 0, assist: store.get('assist', 'assisted'), lamps: null, paused: false, orbit: .7 };
 const canvas = document.getElementById('game');
-let props, renderer, scene, camera, sky, light, head, terrain, map, fx, gates, composer, race = null, hud, vehicles = [], models = [];
+let water = null, cine = null, props, renderer, scene, camera, sky, light, head, terrain, map, fx, gates, composer, race = null, hud, vehicles = [], models = [];
 const sound = new Sound(), score = new DriftScore(), cache = new Map();
 let heroOK = false;
 const wait = () => new Promise(r => setTimeout(r, 16));
@@ -26,7 +29,7 @@ const wait = () => new Promise(r => setTimeout(r, 16));
 async function load() {
   hud = new Hud(handlers); const step = async (f, t) => { hud.loading(f, t); await wait(); };
   await step(.08, 'Shaping the dunes');
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: quality === 'low', powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw Error('WebGL 2 is not available');
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, .001); camera = new THREE.PerspectiveCamera(60, 1, .12, 6000);
@@ -37,15 +40,25 @@ async function load() {
   head = new THREE.SpotLight('#ffe9c4', 0, 90, .5, .7, 1.6); scene.add(head, head.target);   // always present so shaders never recompile
   map = new SandMap(renderer, Q.res, Q.win, Q.log); fx = new SandFX(map, Q.grains, Q.dust); scene.add(fx.group);
   gates = makeGates(); scene.add(gates.group); gates.update(0, -1);
-  props = makeProps(Q.q); scene.add(props.group); solids.push(...props.colliders, ...(posts || []));
-  await step(.55, 'Bringing out the cars'); try { await loadHero(renderer, f => hud.loading(.55 + f * .15, 'Bringing out the cars')); heroOK = true; } catch (e) { console.warn('Detailed cars unavailable, using built-in ones', e); } await step(.7, 'Building the car'); setCar(S.car); await step(.8, 'Setting the sun'); setTime(S.time);
-  if (quality === 'high') await post(); else { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 52%,transparent 55%,rgba(20,6,2,.42) 100%)'; canvas.after(d); }   // phones: vignette without a render pass
+  const pbrWait = loadPBR(f => new URL('./' + f, import.meta.url).href, Math.min(innerWidth, innerHeight) < 600).catch(e => console.warn('Ground textures unavailable', e));
+  const skyWait = loadSkies(f => new URL('./' + f, import.meta.url).href);
+  props = makeProps(Q.q); scene.add(props.group); addCasters(props.colliders); finish(props.group); 
+  water = makeWater(quality === 'low', () => [terrain.isGroup || terrain.children.length ? null : terrain, fx.group].filter(Boolean)); scene.add(water); solids.push(...props.colliders, ...(posts || []));
+  await step(.55, 'Bringing out the cars'); try { await loadHero(renderer, f => hud.loading(.55 + f * .15, 'Bringing out the cars')); heroOK = true; } catch (e) { console.warn('Detailed cars unavailable, using built-in ones', e); } await step(.7, 'Building the car'); setCar(S.car); await Promise.all([skyWait, pbrWait]); await step(.8, 'Setting the sun'); setTime(S.time);
+  cine = new Cine(renderer, scene, camera, light, head, quality === 'low'); if (!cine.ok) cine = null;
+  if (quality === 'high' && !cine) await post(); else if (!cine) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 52%,transparent 55%,rgba(20,6,2,.42) 100%)'; canvas.after(d); }   // phones: vignette without a render pass
   resize(); await step(.92, 'Warming up'); toMenu(false); frame(1 / 60, null); draw(); hud.loading(1, 'Ready');
+}
+// cloth, leaves and hide let light through; stone, wood, metal and plaster get surface maps
+function finish(group) {
+  const done = new Set(); group.traverse(o => { for (const m of [].concat(o.material || [])) { if (done.has(m) || !m.isMeshStandardMaterial) continue; done.add(m); const n = (m.name || '').toLowerCase();
+    if (/tent|cloth|stripe|rug|flag|canvas/.test(n)) scatter(m, 1.1, '#ff9a5a'); else if (/palm|frond|leaf|leaves|plant/.test(n)) scatter(m, 1.2, '#d8e060'); else if (/camel|hide|skin/.test(n)) scatter(m, .5, '#ff7a4a'); else if (m.metalness > .5) detail(m, 1.9, .003, .22); else if (!m.map) detail(m, .8, .02, .16); else detail(m, 1.3, .008, .12); } });
+  return [...done].map(m => m.name);
 }
 async function post() {
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { ShaderPass }] = await Promise.all(['EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass'].map(n => import(`three/addons/postprocessing/${n}.js`)));
-  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .22, .5, 1.1)); composer.addPass(new OutputPass()); composer.addPass(lens = new ShaderPass(LENS));
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: cine ? 0 : 4 }));
+  composer.addPass(cine ? { enabled: true, needsSwap: true, clear: false, renderToScreen: false, setSize: (w, h) => cine.setSize(w, h), render: (r, out) => cine.render(out), dispose() {} } : new RenderPass(scene, camera)); composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), .22, .5, 1.1)); composer.addPass(new OutputPass()); composer.addPass(lens = new ShaderPass(LENS));
 }
 // Final picture: speed blur at the edges, heat shimmer over the sand, film grade, vignette, fine grain.
 let lens = null; const LENS = { uniforms: { tDiffuse: { value: null }, uSpeed: { value: 0 }, uTime: { value: 0 }, uHeat: { value: 0 }, uHit: { value: 0 }, uHorizon: { value: .5 } },
@@ -61,7 +74,7 @@ let lens = null; const LENS = { uniforms: { tDiffuse: { value: null }, uSpeed: {
       s*=1.-.62*smoothstep(.16,.62,e); s+=(rnd(gl_FragCoord.xy+fract(uTime)*91.)-.5)*.016; gl_FragColor=vec4(s,1.); }` };
 
 let ratio = Math.min(devicePixelRatio || 1, Q.px);
-function resize() { if (!renderer) return; const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer?.setPixelRatio(ratio); composer?.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { if (!renderer) return; const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer?.setPixelRatio(ratio); composer?.setSize(w, h); if (cine && !composer) cine.setSize(w * ratio, h * ratio); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 
 /* ---------- cars, time, modes ---------- */
@@ -71,7 +84,7 @@ function lineUp(list) { for (const m of cache.values()) m.root.visible = false; 
 function openYaw() { let best = 0, low = 1e9; for (let a = 0; a < 6.28; a += .1) { let s = 0, h = heightFast(0, 0), g = 0; for (let d = 3; d < 170; d += 3) { const y = heightFast(Math.sin(a) * d, Math.cos(a) * d), n = (y - h) / 3; s += Math.abs(n - g) * 4 + Math.abs(n) * .4; if (rockHit(Math.sin(a) * d, Math.cos(a) * d, 12)) s += 50; h = y; g = n; } if (s < low) { low = s; best = a; } } return best; }
 function setCar(key) { S.car = key; store.set('car', key); const o = vehicles[0], p = o ? [o.p.x, o.p.z, o.yaw()] : [0, 0, openYaw()]; if (race) return; lineUp([key]); vehicles[0].place(...p); settle(); }
 function settle() { for (let i = 0; i < 200; i++) for (const v of vehicles) v.step(TICK, { steer: 0, throttle: 0, brake: 0, hand: true }); }
-function setTime(key) { S.time = key; store.set('time', key); const t = applyTime(key, { renderer, scene, sky, light }); fx.light(t); lamps(key === 'moon'); }
+function setTime(key) { S.time = key; U.uNight && (U.uNight.value = key === 'moon' ? 1 : 0); store.set('time', key); const t = applyTime(key, { renderer, scene, sky, light }); fx.light(t); cine?.grade(key); lamps(key === 'moon'); }
 function lamps(on) { S.lamps = on; head.intensity = on ? 420 : 0; }
 function toMenu(inGame) { S.mode = 'menu'; S.inGame = inGame; hud.showMenu({ car: S.car, time: S.time, quality, inGame, best: S.best, assist: S.assist }); }
 function start(mode) {
@@ -102,7 +115,7 @@ function input(dt) {
 }
 
 /* ---------- one frame of simulation ---------- */
-const turn = new THREE.Quaternion(), GROUND = ['Sand', 'Mud flat', 'Gravel', 'Road'];
+const turn = new THREE.Quaternion(), GROUND = ['Sand', 'Mud flat', 'Gravel', 'Road', 'Water'];
 let slowmo = 0, airT = 0, intro = 0, rumbleT = 0;
 function rumble(strong, weak, ms) { if (time < rumbleT) return; rumbleT = time + ms / 1000; const g = navigator.getGamepads?.().find?.(Boolean); g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}); }
 let acc = 0, tick = 0, time = 0, strokes = [], dirt = 0; const HOLD = { steer: 0, throttle: 0, brake: 0, hand: true };
@@ -112,6 +125,7 @@ function frame(dt, inp) {
   if (drive || !S.inGame) {
     const ai = vehicles.map((v, i) => !drive || race?.state === 'countdown' ? HOLD : i || race?.state === 'done' ? aiInput(v, dt) : inp || HOLD); let hit = 0;
     acc += dt; while (acc >= TICK) { acc -= TICK; tick++; vehicles.forEach((v, i) => { v.step(TICK, ai[i]); if (!i) hit = Math.max(hit, v.hit); if (tick & 1) fx.wheels(v, TICK * 2, i ? .4 : 1); }); bump(); }
+    vehicles.forEach((v, i) => { if (!Number.isFinite(v.p.x + v.p.y + v.speed + v.we)) { vehicles[i] = Object.assign(new Vehicle(v.s), { assist: v.assist }); const c = course[(i * 3) % course.length], n = course[(i * 3 + 2) % course.length]; vehicles[i].place(c.x, c.z, Math.atan2(n.x - c.x, n.z - c.z)); if (race) race = null; } });
     if (hit > 1.5) { sound.hit(hit); shake = Math.min(1, hit / 10); rumble(1, .6, 180); if (hit > 9 && drive) slowmo = .4; } if (me.flip > 1.5) handlers.onReset();
     if (me.grounded) { if (airT > .3) { shake = Math.max(shake, Math.min(.8, airT * .8)); rumble(.8, .3, 160); } airT = 0; } else airT += dt;
     if (drive && score.active) rumble(.08, .22, 90);
@@ -126,7 +140,16 @@ function frame(dt, inp) {
   const st = terrain.userData.step; U.uGrid.value.set(Math.round(me.p.x / st) * st, Math.round(me.p.z / st) * st);
   light.position.copy(me.p).addScaledVector(U.uSun.value, 20); light.target.position.copy(me.p); light.target.updateMatrixWorld();
   if (head.intensity) { head.position.set(0, .15, me.s.len / 2 + .25).applyQuaternion(me.q).add(me.p); head.target.position.set(0, -1.6, 16).applyQuaternion(me.q).add(me.p); head.target.updateMatrixWorld(); }
-  if (swoop) camera.position.copy(base); const k = view(dt, me); if (k) base.copy(k); if (drive) hud.update({ cockpit: S.cam === 2 && !!models[0].dash, assist: S.assist, surface: GROUND[me.surface], kmh: Math.round(me.speed * 3.6), gear: me.gear + 1, rpm: me.rpm, drift: score, race: race && { state: race.state, count: race.count, time: race.time, lap: race.lap, laps: 2, place: race.place, n: vehicles.length, gate: race.gate }, nextGate: race && race.state !== 'done' ? gateList[race.gate % gateList.length] : null, x: me.p.x, z: me.p.z, yaw: me.yaw(), rivals: vehicles.slice(1).map(v => ({ x: v.p.x, z: v.p.z })) });
+  if (swoop) camera.position.copy(base); const k = view(dt, me); air(dt, me); if (k) base.copy(k); if (drive) hud.update({ cockpit: S.cam === 2 && !!models[0].dash, assist: S.assist, surface: GROUND[me.surface], kmh: Math.round(me.speed * 3.6), gear: me.gear + 1, rpm: me.rpm, drift: score, race: race && { state: race.state, count: race.count, time: race.time, lap: race.lap, laps: 2, place: race.place, n: vehicles.length, gate: race.gate }, nextGate: race && race.state !== 'done' ? gateList[race.gate % gateList.length] : null, x: me.p.x, z: me.p.z, yaw: me.yaw(), rivals: vehicles.slice(1).map(v => ({ x: v.p.x, z: v.p.z })) });
+}
+// tell the picture pipeline how each car and wheel moved, and how much dust the player is raising
+const seen = new Set();
+function air(dt, me) {
+  if (water) { water.wake.set(0, 0, 0); vehicles.forEach((v, i) => { if (Math.hypot(v.p.x - POOL.x, v.p.z - POOL.z) < POOL.R * 1.3 && surfaceAt(v.p.x, v.p.z).type === 4) water.wake.setComponent(i, Math.min(1.4, .06 + v.speed * .11)); }); }
+  if (!cine) return; const cars = vehicles.map((v, i) => { const o = models[i].root; o.updateMatrixWorld(); const known = seen.has(o); return { matrix: o.matrixWorld, known, hx: 1.18, y0: .07 - v.s.com, y1: 1.6, hz: v.s.len / 2 + .3 }; }); seen.clear(); for (const m of models) seen.add(m.root);
+  let slip = 0; for (const w of me.wheels) if (w.on) slip += Math.min(12, w.slip) / 48; const road = me.surface === 3 ? .15 : 1;
+  cine.puff.x = me.p.x - me.v.x * .12; cine.puff.y = me.p.y + .5; cine.puff.z = me.p.z - me.v.z * .12;
+  cine.update(dt, cars, me.wheels.map((w, i) => { const h = models[0].wheels[i].hub.position; return { x: h.x, y: h.y, z: h.z, turn: w.om * dt }; }), me.s.R, me.s.tw, S.mode === 'drive' ? Math.min(1, slip * 1.6 + me.speed * .012) * road : 0, S.time === 'moon');
 }
 function bump() { for (let i = 0; i < vehicles.length; i++) for (let j = i + 1; j < vehicles.length; j++) { const a = vehicles[i], b = vehicles[j], dx = b.p.x - a.p.x, dz = b.p.z - a.p.z, d = Math.hypot(dx, dz) || 1, o = 2.6 - d; if (o <= 0 || Math.abs(a.p.y - b.p.y) > 1.6) continue; const nx = dx / d, nz = dz / d, m = a.s.mass + b.s.mass, ka = b.s.mass / m, kb = a.s.mass / m, vn = (b.v.x - a.v.x) * nx + (b.v.z - a.v.z) * nz, k = Math.min(o, .05); a.p.x -= nx * k * ka; a.p.z -= nz * k * ka; b.p.x += nx * k * kb; b.p.z += nz * k * kb; if (vn < 0) { const J = -vn * 1.25; a.v.x -= nx * J * ka; a.v.z -= nz * J * ka; b.v.x += nx * J * kb; b.v.z += nz * J * kb; } } }
 function trail(v) { const s = strokes; if (!v.grounded) { s.length = 0; return; } if (!s.length) { s[0] = v.p.x; s[1] = v.p.z; } else { const d = Math.hypot(v.p.x - s[0], v.p.z - s[1]); if (d > 1.5) { if (d < 12) hud.trail(s[0], s[1], v.p.x, v.p.z); s[0] = v.p.x; s[1] = v.p.z; } } }
@@ -158,12 +181,14 @@ function view(dt, v) {
   const inside = S.mode === 'drive' && S.cam === 2; camera.up.copy(inside ? camUp : UP); const near = inside ? .04 : .12; if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
   camera.lookAt(look); if (S.mode === 'drive') camera.rotateZ(roll); if (up) { camera.rotateX(Math.sin(time * 47) * up * .5); camera.rotateZ(Math.sin(time * 39 + 1) * up * .5); }
   fov = tall ? Math.min(82, fov * 1.22) : fov; if (Math.abs(camera.fov - fov) > .05) { camera.fov = lerp(camera.fov, fov, S.mode === 'menu' ? 1 : Math.min(1, dt * 5)); camera.updateProjectionMatrix(); }
-  if (lens) { const q = lens.uniforms; q.uSpeed.value = S.mode === 'drive' && S.cam !== 3 ? clamp((sp - 10) / 28, 0, 1) : 0; q.uTime.value = time % 100; q.uHeat.value = S.time === 'moon' || S.cam === 3 ? 0 : S.time === 'noon' ? 1 : .5; q.uHit.value = shake; aim2.set(0, 0, -1).applyQuaternion(camera.quaternion); q.uHorizon.value = .5 - Math.tan(Math.asin(clamp(aim2.y, -.99, .99))) / (2 * Math.tan(camera.fov * Math.PI / 360)); }
+  { const q = lens ? lens.uniforms : cine ? cine.fin.uniforms : null; if (q) { aim2.set(0, 0, -1).applyQuaternion(camera.quaternion); q.uTime.value = time % 100; q.uHit.value = shake; q.uHeat.value = S.cam === 3 && S.mode === 'drive' ? 0 : cine ? cine.heat ?? 0 : .5; q.uHorizon.value = .5 - Math.tan(Math.asin(clamp(aim2.y, -.99, .99))) / (2 * Math.tan(camera.fov * Math.PI / 360)); } }
+  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = seat ? .28 : .5; } scene.environmentIntensity = TIMES[S.time].env * (seat ? S.time === 'moon' ? 2 : 1.35 : 1); }
+  cine?.glow(props.glows || [], camera.position, S.time === 'moon', time);
   return keep;
 }
 
 /* ---------- loop ---------- */
-const draw = () => composer ? composer.render() : renderer.render(scene, camera);
+const draw = () => composer ? composer.render() : cine ? cine.render(null) : renderer.render(scene, camera);
 let last = 0, slow = 0, fast = 0, avg = 16, raised = 0; const top = ratio;
 function loop(t) {
   requestAnimationFrame(loop); if (S.paused || lost || document.hidden) { last = t; return; }
@@ -176,6 +201,6 @@ function loop(t) {
 }
 let lost = false; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; hud.loading(0, 'The graphics were reset by your device. Reload the page to go on.'); });
 load().then(() => {
-  window.__game = { THREE, renderer, scene, camera, get vehicles() { return vehicles; }, get models() { return models; }, get race() { return race; }, S, map, fx, hud, sound, step: frame, render: draw, pause: b => S.paused = b, setTime, setCar, start, handlers };
+  window.__game = { get cine() { return cine; }, THREE, renderer, scene, camera, get vehicles() { return vehicles; }, get models() { return models; }, get race() { return race; }, S, map, fx, hud, sound, step: frame, render: draw, pause: b => S.paused = b, setTime, setCar, start, handlers };
   if (!window.__still) requestAnimationFrame(t => { last = t; loop(t); });
 }).catch(e => { console.error(e); hud?.loading(0, 'This device could not start the 3D view: ' + e.message); });

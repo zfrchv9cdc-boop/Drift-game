@@ -1,3 +1,23 @@
+# Zimnik and Rum Drift
+
+Two browser driving games made with three.js. No build step.
+
+- **`zimnik/`**: an endless Siberian forest winter road for one detailed 4x4. Snow, mud, ice, streams, stretches of old tarmac and sand, weather, day and night.
+- **This folder**: Rum Drift, a desert drifting game.
+
+To run either one, serve this folder (`python3 -m http.server 8000`) and open http://localhost:8000/zimnik/ or http://localhost:8000/.
+
+## Zimnik controls
+
+| | Touch | Keyboard |
+|---|---|---|
+| Steer, gas, brake | Wheel and pedals | Arrow keys or WASD |
+| Handbrake | Lever | Space |
+| Low range, differential lock | 4L, Lock | L, K |
+| Camera, reset, headlights | Buttons at the top | C, R, H |
+
+`land.js` makes the endless land and track, `forest.js` the trees, `jeep.js` the car, `physics.js` suspension and tyres, `sand.js` and `dirt.js` tracks, thrown mud and dirt on the car, `weather.js` weather and time, `water.js` reflections and refraction, `cine.js` light and picture effects, `audio.js` sound.
+
 # Rum Drift
 
 A browser drifting game set in a desert inspired by Wadi Rum, Jordan. Cars dig ruts, pile up sand banks and leave tracks behind them. Built with three.js, with no build step.

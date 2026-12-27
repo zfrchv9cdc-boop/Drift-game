@@ -4,7 +4,7 @@ import { U, SIZE, HALF, heightFast, clamp, rng, sunAt, smooth, surfaceAt } from 
 
 const REC = 11, BATCH = 1024, CELL = 8;     // ax az bx bz halfWidth depth berm side lug phase kind (-1 clod, else rubber 0..1)
 // per surface (sand, mud pan, gravel, asphalt): rut depth, berm, tread relief, thrown grains, dust, grain size
-const MARK = [[1, 1, 1, 1, 1, 1], [.13, .08, .3, .12, .8, .8], [.34, .6, .2, .25, .3, 1.5], [0, 0, 0, .025, .04, .7]], SF = {};
+const MARK = [[1, 1, 1, 1, 1, 1], [.13, .08, .3, .12, .8, .8], [.34, .6, .2, .25, .3, 1.5], [0, 0, 0, .025, .04, .7], [0, 0, 0, 1.6, 0, 0]], SF = {};   // the last row is water: spray, no tracks
 /* The surface is a texture window around the car (rut depth, berm height, disturbance).
    Marks combine with MAX, so order never matters, and every mark is also logged on the CPU:
    when the window moves back over old ground, that ground is redrawn from the log. */
@@ -87,7 +87,7 @@ class Pool {
         vec3 V=normalize(vPos-cameraPosition); float f=max(dot(V,uSun),0.); float sh=.42+.58*clamp(vU.y*.7+.5+(n.b-.5)*1.6,0.,1.);
         float a=d*vM.x*smoothstep(0.,.35,vH+.05)*(1.-.4*f*f); if(a<.003) discard;
         vec3 c=vec3(.66,.35,.18)*(uAmb*vec3(1.2,1.,.82)+uDir*vS*(sh*.3+.12*pow(f,6.)*(1.-d*.7)));` : /* glsl */`
-      void main(){ float r=length(vU); if(r>1.) discard; float a=min(1.,vM.x)*(1.-smoothstep(.55,1.,r)); vec3 c=mix(vec3(.46,.19,.085),vec3(.70,.38,.21),vM.z)*(uAmb*.6+uDir*vS*(.08+.05*vU.y));`) + /* glsl */`
+      void main(){ float r=length(vU); if(r>1.) discard; float a=min(1.,vM.x)*(1.-smoothstep(.55,1.,r)); vec3 c=(vM.z>1.5?vec3(.62,.58,.55):mix(vec3(.46,.19,.085),vec3(.70,.38,.21),vM.z))*(uAmb*.6+uDir*vS*(.08+.05*vU.y));`) + /* glsl */`
         gl_FragColor=vec4(c,a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -107,7 +107,7 @@ class Pool {
       if (!soft || this.kind[i] > 1.5) { if (v[j + 1] < 0 && p[j + 1] < heightFast(p[j], p[j + 2]) - .01) { if (!soft && sp > 9 && Math.random() < .25) { p[j + 1] += .03; v[j + 1] *= -.18; v[j] *= .4; v[j + 2] *= .4; } else { if (!soft) onLand(p[j], p[j + 2], this.size[i]); this.kill(i); } } }
     }
     const P = this.aP.array, Vv = this.aV.array, M = this.aM.array;
-    for (let i = 0; i < this.n; i++) { const j = i * 3, q = i * 4, t = this.age[i] / this.life[i]; P[q] = p[j]; P[q + 1] = p[j + 1]; P[q + 2] = p[j + 2]; P[q + 3] = this.size[i] + this.grow[i] * Math.sqrt(this.age[i]); Vv[q] = v[j]; Vv[q + 1] = v[j + 1]; Vv[q + 2] = v[j + 2]; let a; if (soft) { Vv[q + 3] = heightFast(p[j], p[j + 2]); a = smooth(.03, .34, this.age[i]) * (1 - t) * (1 - t) * (this.kind[i] > 1.5 ? .6 : .36); } else a = 1; M[q] = a; M[q + 1] = soft ? this.kind[i] : 0; M[q + 2] = this.seed[i]; M[q + 3] = .15 + .85 * sunAt(p[j], p[j + 2]); }
+    for (let i = 0; i < this.n; i++) { const j = i * 3, q = i * 4, t = this.age[i] / this.life[i]; P[q] = p[j]; P[q + 1] = p[j + 1]; P[q + 2] = p[j + 2]; P[q + 3] = this.size[i] + this.grow[i] * Math.sqrt(this.age[i]); Vv[q] = v[j]; Vv[q + 1] = v[j + 1]; Vv[q + 2] = v[j + 2]; let a; if (soft) { Vv[q + 3] = heightFast(p[j], p[j + 2]); a = smooth(.03, .34, this.age[i]) * (1 - t) * (1 - t) * (this.kind[i] > 1.5 ? .42 : .24); } else a = 1; M[q] = a; M[q + 1] = soft ? this.kind[i] : 0; M[q + 2] = this.seed[i]; M[q + 3] = .15 + .85 * sunAt(p[j], p[j + 2]); }
     for (const a of [this.aP, this.aV, this.aM]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; } this.geo.instanceCount = this.n;
   }
 }
@@ -128,8 +128,8 @@ export class SandFX {
         const at = w.d % 170; w.d += d; map.add(w.px, w.pz, x, z, hw * (m[0] ? 1 : .8), depth * m[0], berm * m[1], clamp(sg * 1.5, -.9, .9), clamp(1.5 - w.slip / 6, 0, 1) * (1 - sn) * m[2], at, clamp((w.slip - 1.2) / 6 + sn * .2, 0, 1) * load); this.stamps++; w.px = x; w.pz = z; w.age = 0;
       }
       // thrown sand follows the tyre surface: back in wheelspin, outwards in a slide
-      const roll = Math.hypot(w.gv.x, w.gv.z), rate = (w.slip * w.slip * 9 + w.slip * 26 + roll * 5) * load * share * this.k * m[3]; w.em = (w.em || 0) + rate * dt; const c = w.em | 0; w.em -= c; const sv = w.sv, sl = w.slip;
-      for (let i = 0; i < c && i < 60; i++) { const q = .25 + Math.random() * .75, j = .1 + .2 * sl; const e = Math.random(); this.g.add(x + (Math.random() - .5) * .3, w.c.y + .02, z + (Math.random() - .5) * .3, w.gv.x * .12 + sv.x * q * .62 + (Math.random() - .5) * j * 2, .4 + sl * .33 * e * (.5 + q) + roll * .04 * e, w.gv.z * .12 + sv.z * q * .62 + (Math.random() - .5) * j * 2, (.0035 + Math.random() ** 4 * .017) * m[5], 3, 0); }
+      const wet = SF.type === 4; const roll = Math.hypot(w.gv.x, w.gv.z), rate = (w.slip * w.slip * 9 + w.slip * 26 + roll * 5) * load * share * this.k * m[3]; w.em = (w.em || 0) + rate * dt; const c = w.em | 0; w.em -= c; const sv = w.sv, sl = w.slip;
+      for (let i = 0; i < c && i < 60; i++) { const q = .25 + Math.random() * .75, j = .1 + .2 * sl; const e = Math.random(); this.g.add(x + (Math.random() - .5) * .3, w.c.y + .02, z + (Math.random() - .5) * .3, w.gv.x * .12 + sv.x * q * .62 + (Math.random() - .5) * j * 2, .4 + sl * .33 * e * (.5 + q) + roll * .04 * e, w.gv.z * .12 + sv.z * q * .62 + (Math.random() - .5) * j * 2, (.0035 + Math.random() ** 4 * .017) * m[5], 3, 0);  if (wet) { const g = this.g, n = g.n - 1; g.seed[n] = 2; g.v[n * 3 + 1] += 1 + roll * .10 * Math.random(); g.size[n] *= 1.7; } }
       w.dm = (w.dm || 0) + (sl * 2.6 + roll * .5) * load * share * Math.min(1, this.k * 1.2) * m[4] * dt; while (w.dm > 1) { w.dm--; const t = Math.random(); if (t < .5 && sl > 3) this.d.add(x, w.c.y + .1, z, w.gv.x * .15 + sv.x * (.2 + t * .7) + (t - .25), sl * .12 + t * 2.5, w.gv.z * .15 + sv.z * (.2 + t * .7) + Math.random() - .5, .16 + t * .2, .55 + t * .7, 2, .75); else this.d.add(x, w.c.y + .18, z, w.gv.x * .3 + sv.x * .22 + (Math.random() - .5) * 2, .5 + sl * .07, w.gv.z * .3 + sv.z * .22 + (Math.random() - .5) * 2, .28, 1.4 + Math.random() * 2.2, 1, 1.1 + sl * .05); }
     }
     for (const w of car.wheels) if (!w.on) w.air = (w.air || 0) + dt;

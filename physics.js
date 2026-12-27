@@ -97,7 +97,7 @@ export class Vehicle {
       // Spinning on the spot digs the wheel in; keep moving, or ease off, to climb out
       w.dig = clamp(w.dig + dt * (soft * clamp((w.slip - 4) / 10, 0, 1) * clamp(1 - Math.abs(vx) / 4, 0, 1) * (A1 ? .035 : .09) - Math.abs(vx) * .03), 0, A1 ? .05 : .12);
       w.sink = clamp((.022 + .012 * Fz / Wst + .016 * w.slip) * (.25 + .75 * soft) + w.dig, .004, .2); ruts.press(c.x, c.z, 1 + (w.slip > 4 ? 0 : 1));
-      const roll = Fz * (.013 + soft * (.014 + .13 * w.sink + 1.6 * w.dig));                     // sinking costs speed
+      const roll = Fz * ((sf.type === 4 ? .04 + Math.abs(vx) * .003 : 0) + .013 + soft * (.014 + .13 * w.sink + 1.6 * w.dig));                     // sinking costs speed
       f.copy(n).multiplyScalar(Fz).addScaledVector(wf, Fx - roll * clamp(vx, -1, 1)).addScaledVector(wl, Fy); F.add(f);
       tmp.copy(c).sub(this.p); T.add(vp.copy(tmp).cross(n).multiplyScalar(Fz)); tmp.addScaledVector(up, s.com * (A1 ? .72 : .55)); // roll centre above ground
       f.addScaledVector(n, -Fz); T.add(vp.copy(tmp).cross(f));
