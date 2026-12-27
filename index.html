@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Rum Drift</title>
+<meta name="claude:search" content="Rum Drift is a browser drifting game set in a Wadi Rum style desert in Jordan. You drive one of three original cars across soft sand, either drifting freely or racing a lap course against rivals. Your wheels leave tracks in the sand, and the scene is lit at golden hour, midday or moonlight.">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lalezar&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root { --maroon: #4a1220; --teal: #17a7a0; --edge: rgba(255, 255, 255, .22); --shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 0 10px rgba(0, 0, 0, .35); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2b1812; color: #fff; font-family: Rubik, system-ui, sans-serif; font-size: 15px; line-height: 1.3; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 6px var(--teal); }
+
+/* loading screen: static markup, visible before any script runs */
+#loader { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: radial-gradient(ellipse at 50% 35%, #8a3520 0%, #4a1220 55%, #22080f 100%); transition: opacity .5s ease; }
+#loader.gone { opacity: 0; pointer-events: none; }
+#loader p { margin: 0; font-size: 15px; opacity: .9; }
+.bar { width: min(260px, 70vw); height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .2); overflow: hidden; }
+#loadBar { display: block; height: 100%; width: 0; background: var(--teal); transition: width .2s ease; }
+
+.brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.brand h1 { margin: 0; font-family: Lalezar, Rubik, sans-serif; font-weight: 400; font-size: 34px; line-height: 1; text-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.brand .ar { font-family: Lalezar, Rubik, sans-serif; font-size: 24px; line-height: 1; }
+#loader .brand { margin: 0; }
+#loader .brand h1 { font-size: 48px; }
+#loader .brand .ar { font-size: 30px; }
+
+/* solid maroon panels */
+.panel { pointer-events: auto; background: rgba(74, 18, 32, .95); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+.btn { min-height: 44px; min-width: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .08); color: #fff; font-size: 15px; font-weight: 600; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); transition: background-color .15s ease; }
+.btn.primary, .btn[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #04201e; text-shadow: none; font-weight: 800; }
+.btn.primary { min-height: 48px; }
+
+/* menu: car stays in the middle, panels at the edges */
+.menu { position: fixed; inset: 0; pointer-events: none; }
+.menu .top { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: min(300px, 36vw); }
+.menu .bottom { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(330px, 40vw); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; touch-action: pan-y; }
+.cars { display: flex; flex-direction: column; gap: 8px; }
+.card { position: relative; display: grid; gap: 2px; text-align: left; min-height: 44px; padding: 9px 10px 9px 22px; border: 2px solid transparent; border-radius: 10px; background: rgba(255, 255, 255, .07); color: #fff; transition: background-color .15s ease, border-color .15s ease; }
+.card[aria-pressed="true"] { border-color: var(--teal); background: rgba(23, 167, 160, .16); }
+.swatch { position: absolute; left: 8px; top: 10px; bottom: 10px; width: 6px; border-radius: 3px; background: var(--c); }
+.cname { font-size: 17px; font-weight: 800; }
+.ckind { font-size: 13px; opacity: .9; }
+.cnote { font-size: 13px; opacity: .8; }
+.field { margin-top: 12px; }
+.label { display: block; font-size: 14px; margin-bottom: 6px; opacity: .92; }
+.seg { display: flex; gap: 6px; }
+.seg .btn { flex: 1 1 0; padding: 8px 6px; font-size: 14px; }
+.play, .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.actions { margin-top: 8px; }
+.best { margin: 10px 0 0; font-size: 15px; }
+.best b { color: var(--teal); }
+.controls { margin: 10px 0 0; font-size: 13px; line-height: 1.45; opacity: .92; }
+
+/* driving display: light, no filled panels. Only the numerals, arc and small round buttons sit on the view */
+.hud { position: fixed; inset: 0; pointer-events: none; }
+.hud [hidden] { display: none !important; }
+.dash { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; text-shadow: var(--shadow); }
+.surf { font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; opacity: 0; transition: opacity .4s ease; min-height: 16px; }
+.surf.show { opacity: .9; }
+.gauge { position: relative; width: 200px; height: 104px; }
+.gauge svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gauge .track, .gauge .arc { fill: none; stroke-width: 3; stroke-linecap: round; }
+.gauge .track { stroke: rgba(255, 255, 255, .22); }
+.gauge .arc { stroke: #fff; stroke-dasharray: 276.5 276.5; stroke-dashoffset: 276.5; }
+.gauge .arc.hot { stroke: #b8283d; }
+.num { position: absolute; left: 0; right: 0; top: 22px; text-align: center; font-size: 56px; font-weight: 800; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+.units { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; gap: 16px; font-size: 13px; color: #fff; opacity: .92; }
+.units b { font-weight: 800; }
+
+/* top left: four quiet round buttons, 44 px targets */
+.util { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); display: flex; gap: 8px; pointer-events: auto; }
+.round { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .3); background: rgba(20, 6, 10, .3); color: #fff; transition: background-color .15s ease; }
+.round:hover { background: rgba(20, 6, 10, .5); }
+.round[aria-pressed="true"] { background: rgba(23, 167, 160, .35); border-color: var(--teal); }
+.round svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); }
+
+/* top right: minimap, tap for the large map */
+.mini { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); width: 132px; height: 132px; padding: 0; border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; overflow: hidden; background: transparent; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); pointer-events: auto; }
+.mini canvas { width: 100%; height: 100%; display: block; }
+.big { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0; border: 2px solid rgba(255, 255, 255, .5); border-radius: 16px; overflow: hidden; background: #3b1f18; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); pointer-events: auto; }
+.big canvas { display: block; }
+
+/* race and drift: text on the view, no boxes */
+.race { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 68px; font-size: 14px; line-height: 1.35; text-shadow: var(--shadow); }
+.race b { font-weight: 800; }
+#rTime { display: block; font-size: 22px; font-weight: 800; }
+.drift { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); text-align: center; text-shadow: var(--shadow); }
+.dmain { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+#dRun { font-size: 34px; font-weight: 800; line-height: 1; }
+#dMult { font-size: 20px; font-weight: 800; }
+.dsub { display: flex; justify-content: center; gap: 12px; font-size: 14px; margin-top: 2px; opacity: .92; }
+
+.count { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-family: Lalezar, Rubik, sans-serif; font-size: 132px; line-height: 1; text-shadow: 0 4px 22px rgba(0, 0, 0, .55), 0 2px 3px rgba(0, 0, 0, .5); }
+.toast { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); max-width: min(86vw, 420px); padding: 8px 14px; border-radius: 10px; background: rgba(40, 12, 20, .55); border-left: 4px solid #fff; font-size: 17px; font-weight: 600; text-align: center; text-shadow: var(--shadow); }
+.toast[data-tone="good"] { border-left-color: var(--teal); }
+.toast[data-tone="bad"] { border-left-color: #e8643f; }
+
+/* results: bottom centre, HUD hidden */
+.results { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); pointer-events: none; }
+.results .panel { width: min(420px, 100%); text-align: center; pointer-events: auto; }
+#resTitle { margin: 0 0 6px; font-family: Lalezar, Rubik, sans-serif; font-weight: 400; font-size: 34px; line-height: 1.1; }
+#resLine { margin: 0 0 12px; font-size: 16px; }
+.results .actions { margin-top: 0; }
+.credit { margin: 12px 0 0; font-size: 12px; line-height: 1.4; opacity: .75; }
+
+/* touch pads cover the bottom 210 px on a phone held upright: lift the gauge above them */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
+  .dash { bottom: 222px; }
+  .drift { top: 156px; }
+}
+@media (orientation: portrait) {
+  .menu .top { left: 12px; right: 12px; width: auto; }
+  .menu .bottom { left: 12px; right: 12px; width: auto; }
+  .cars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .card { padding: 8px 8px 8px 18px; }
+  .swatch { left: 6px; }
+  .cname { font-size: 15px; }
+  .ckind { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="game" aria-label="Three dimensional desert view"></canvas>
+<div id="loader" role="status" aria-live="polite">
+  <div class="brand"><h1>Rum Drift</h1><span class="ar" lang="ar">درفت رم</span></div>
+  <p id="loadText">Laying out the sand</p>
+  <div class="bar"><i id="loadBar"></i></div>
+</div>
+<div id="ui"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
