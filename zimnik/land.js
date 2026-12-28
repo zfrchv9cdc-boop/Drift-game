@@ -27,7 +27,7 @@ const hash = (a, b = 0) => { let t = Math.imul(a | 0, 374761393) + Math.imul(b |
 // Three characters take turns: open bends, tight switchbacks (radius 12 to 20 m) and hard, broken ground
 export const twist = z => smooth(-.02, .22, noise(z * .0021, 17.7)) * smooth(110, 260, Math.abs(z)) * (1 - .75 * tarAt(z));
 export const hardAt = z => smooth(.10, .26, noise(z * .0047, 140.5)) * smooth(140, 220, Math.abs(z)) * (1 - tarAt(z));
-export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)) + twist(z) * 18 * Math.sin(z * .054 + 3.2 * noise(z * .0045, 33.3)); };
+export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)) + twist(z) * 16 * Math.sin(z * .049 + 2 * noise(z * .0045, 33.3)); };
 export const trackDir = z => Math.atan2(trackX(z + 1.5) - trackX(z - 1.5), 3);
 // streams cross the track every 760 m or so
 const streamZ = j => j * 760 + 330 + 240 * hash(j, 5), streamAt = (j, x) => streamZ(j) + 85 * noise(x * .0055, j * 3.17) + 14 * noise(x * .024, j * 1.7);

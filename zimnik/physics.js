@@ -38,7 +38,7 @@ export class Vehicle {
     // The faster you go, the less lock the tyres can use. In assisted mode the end of the wheel's travel is the point of most grip, never beyond it.
     const A1 = this.assist, full = lerp(.63, .27, clamp(sp / 34, 0, 1)); let gE = 0, sE = 0; for (const w of this.wheels) { gE += w.mu * .25; sE += w.soft * .25; } this.gE += (gE - this.gE) * Math.min(1, dt * 5); this.sE += (sE - this.sE) * Math.min(1, dt * 5);
     const lock = this.lockNow = A1 ? Math.min(full, Math.atan(2 * s.wb * this.gE * G * .95 / Math.max(sp * sp, 1)) + lerp(.10, .25, this.sE)) : full, self = clamp(this.beta, -.75, .75) * clamp(sp / 8, 0, 1) * (inp.free ? .9 : A1 ? .72 : .32), want = clamp(inp.steer * lock + self, -.70, .70);
-    const back = Math.sign(want - this.steer) === Math.sign(this.beta) && Math.abs(this.beta) > .06 ? 2.2 : Math.abs(want) < Math.abs(this.steer) ? 1.5 : 1, sr = (A1 ? lock / lerp(.22, .32, clamp(sp / 18, 0, 1)) : lerp(1.8, .8, clamp(sp / 22, 0, 1))) * back; { const ease = inp.free ? clamp(.12 + sp / 5, 0, 1) : 1; this.steer += clamp(want - this.steer, -sr * ease * dt, sr * ease * dt); }   // a heavy wheel, slower with speed; quicker to unwind and quickest to catch a slide
+    const back = Math.sign(want - this.steer) === Math.sign(this.beta) && Math.abs(this.beta) > .06 ? 2.2 : Math.abs(want) < Math.abs(this.steer) ? 1.5 : 1, sr = (A1 ? lock / lerp(.22, .32, clamp(sp / 18, 0, 1)) : lerp(1.8, .8, clamp(sp / 22, 0, 1))) * back; { const ease = inp.free && !A1 ? clamp(.12 + sp / 5, 0, 1) : 1; this.steer += clamp(want - this.steer, -sr * ease * dt, sr * ease * dt); }   // a heavy wheel, slower with speed; quicker to unwind and quickest to catch a slide
     // Pedals and selector. In D the car also backs up by itself when it is stopped and the brake is held a moment; R, N and D can be chosen by hand too.
     let th = inp.throttle, br = inp.brake; const still = Math.abs(vf) < .9;
     if (this.sel < 0) { if (!this.rev && vf < 1.2) { this.rev = true; this.gear = 0; this.shift = .35; } this.auto = false; }
@@ -120,7 +120,7 @@ export class Vehicle {
     }
     this.grounded = onG;
     // the road pushes back through the rack: cornering force pulls the wheels straight, and one wheel hitting a rut or root tugs the wheel to its side
-    { const l = w0[0], q = w0[1], tug = clamp(-(l.Fy + q.Fy) * .045 + (l.Fx - q.Fx) * -.05, -900, 900); this.kick += (tug / (A1 ? 32000 : 20000) - this.kick) * Math.min(1, dt * 22); }
+    { const l = w0[0], q = w0[1], tug = clamp(-(l.Fy + q.Fy) * .045 + (l.Fx - q.Fx) * -.05, -900, 900); this.kick += ((A1 ? 0 : tug / 24000) - this.kick) * Math.min(1, dt * 22); }
     // Water: the hull floats, drags and finally drowns the engine
     const sub = this.sf && W.heightFast(this.p.x, this.p.z) < WAT - .1 ? WAT - (this.p.y - .30) : 0; if (sub > 0) { const k = Math.min(1, sub / 1.05); F.y += s.mass * G * .8 * k; F.addScaledVector(this.v, -s.mass * .9 * k); T.addScaledVector(this.w, -this.I.y * 1.6 * k); } this.drown = sub > .68 ? this.drown + dt : Math.max(0, this.drown - dt);
     // body contact with sand

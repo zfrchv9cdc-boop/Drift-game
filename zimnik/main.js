@@ -11,7 +11,7 @@ import { makeForest } from './forest.js';
 import { makeSnowfall, makeRain } from './snow.js';
 import { makeProps } from './props.js';
 import { Sound } from './audio.js';
-import { aiInput, DriftScore, Race, makeGates } from './race.js';
+import { aiInput, DriftScore, Race, makeGates, lend } from './race.js';
 import { Hud } from './hud.js';
 import { Cine } from './cine.js';
 import { Dirt } from './dirt.js';
@@ -151,6 +151,7 @@ function frame(dt, inp) {
   dt = Math.min(dt, .12); time += dt;      // slow frames must not become slow motion
   if (slowmo > 0) { slowmo -= dt; dt *= .35; } const drive = S.mode === 'drive', me = vehicles[0];
   if (drive || !S.inGame) {
+    if (drive && inp && S.assist === 'assisted' && !inp.hand) inp = { ...inp, steer: lend(me, inp.steer, !inp.free) };
     const ai = vehicles.map((v, i) => !drive || race?.state === 'countdown' ? HOLD : i || race?.state === 'done' ? aiInput(v, dt) : inp || HOLD); let hit = 0;
     acc += dt; while (acc >= TICK) { acc -= TICK; tick++; vehicles.forEach((v, i) => { v.step(TICK, ai[i]); if (!i) hit = Math.max(hit, v.hit); if (tick & 1) fx.wheels(v, TICK * 2, i ? .4 : 1); }); bump(); }
     vehicles.forEach((v, i) => { if (!Number.isFinite(v.p.x + v.p.y + v.speed + v.we)) { vehicles[i] = Object.assign(new Vehicle(v.s), { assist: v.assist }); const z = safe.z; vehicles[i].place(trackX(z), z, trackDir(z)); if (race) { race = null; gates.set(null); } } });

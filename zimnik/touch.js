@@ -1,7 +1,7 @@
 // On-screen steering wheel, pressure-style pedals and a handbrake lever.
 // The art is modelled in three.js and rendered once by Touch.paint() at 2x; the SVG below is the fallback until then.
 import { touchAt, boxOf } from './turn.js';
-const LOCK = 360;                       // degrees of wheel rotation from centre to full lock
+const LOCK = 180, CV = .25;             // degrees from centre to full lock (one full turn from side to side), and how much finer it is about the middle
 const CSS = `
 .pad{position:fixed;inset:0;z-index:5;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--w:min(230px,44vw,52vh);--u:calc(var(--w)/230)}
 .pad[hidden]{display:none}
@@ -180,13 +180,18 @@ export class Touch {
     el.addEventListener('pointerdown', e => { if (id !== null) return; id = e.pointerId; try { el.setPointerCapture(id); } catch {} down(e); });
     el.addEventListener('pointermove', e => e.pointerId === id && move(e)); for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, end); this.ends.push(() => end());
   }
-  // Turn the rim around its centre, exactly like a real wheel; grab it anywhere
+  // Turn the rim around its centre, exactly like a real wheel. Brushing against it does nothing: the finger has to land on the wheel and
+  // clearly go round it before it takes hold, and it takes hold from there without a jump. A palm resting on it gives way to a finger that turns
   wheel(el) {
-    let last = 0, cx = 0, cy = 0; const at = e => { const q = touchAt(e); return Math.atan2(q.y - cy, q.x - cx) * 57.2958; };
-    this.grab(el, e => { const b = boxOf(el); cx = b.left + b.width / 2; cy = b.top + b.height / 2; last = at(e); this.state.free = false; },
-      e => { { const q = touchAt(e); if (Math.hypot(q.x - cx, q.y - cy) < 16) return; } const a = at(e); let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360; last = a; this.angle = clamp(this.angle + d, -LOCK, LOCK); this.turn(); }, () => { this.state.free = true; });
+    let id = null, held = false, last = 0, swept = 0, cx = 0, cy = 0, R = 1; const at = q => Math.atan2(q.y - cy, q.x - cx) * 57.2958, far = q => Math.hypot(q.x - cx, q.y - cy) / R;
+    const end = e => { if (id === null || (e && e.pointerId !== id)) return; id = null; held = false; this.state.free = true; };
+    el.addEventListener('pointerdown', e => { if (id !== null && held) return; const b = boxOf(el), q = touchAt(e); cx = b.left + b.width / 2; cy = b.top + b.height / 2; R = b.width / 2; const r = far(q); if (r < .28 || r > 1.12 || Math.max(e.width || 0, e.height || 0) > R * .85) return; id = e.pointerId; try { el.setPointerCapture(id); } catch {} last = at(q); swept = 0; });
+    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; const q = touchAt(e); if (far(q) < .2) { last = at(q); return; } const a = at(q); let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360; last = a; if (Math.abs(d) > 70) return;      // a second contact, not a turn
+      if (!held) { swept += d; if (Math.abs(swept) < 7) return; held = true; this.state.free = false; d = swept - Math.sign(swept) * 7; navigator.vibrate?.(4); }
+      this.angle = clamp(this.angle + d, -LOCK, LOCK); this.turn(); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(t, end); this.ends.push(() => end());
   }
-  turn() { const k = this.angle / LOCK; { const m = Math.abs(k); this.state.steer = -Math.sign(k) * m * (1.8 - .8 * m); } this.rim.style.transform = `rotate(${this.angle.toFixed(1)}deg)`; }
+  turn() { const k = this.angle / LOCK; { const m = Math.max(0, Math.abs(k) - .02) / .98; this.state.steer = -Math.sign(k) * m * (1 - CV + CV * m); } this.rim.style.transform = `rotate(${this.angle.toFixed(1)}deg)`; }
   // Pedals are analogue: touching half-presses, sliding the finger up presses harder, down eases off.
   // A pressed pedal tilts and sinks in perspective, and its contact shadow softens.
   pedal(el, key) {
@@ -200,7 +205,7 @@ export class Touch {
   }
   lever(el) { const art = el.querySelector('svg'), set = v => { this.state.hand = v; art.style.transform = v ? 'rotate(-24deg)' : ''; }; this.grab(el, () => { set(true); navigator.vibrate?.(14); }, () => {}, () => set(false)); }
   // Called every frame. With no hand on it, the wheel spins with the front tyres and the slide.
-  follow(dt, front, speed) { if (this.el.hidden || !this.state.free) return; const m = Math.min(1, Math.abs(front)), goal = -Math.sign(front) * (1.8 - Math.sqrt(1.8 * 1.8 - 3.2 * m)) / 1.6 * LOCK * Math.min(1, speed / 4), a = this.angle + (goal - this.angle) * Math.min(1, dt * (9 + speed * .3)); if (Math.abs(a - this.angle) > .05 || this.state.steer) { this.angle = a; this.rim.style.transform = `rotate(${a.toFixed(1)}deg)`; } this.state.steer = 0; }
+  follow(dt, front, speed) { if (this.el.hidden || !this.state.free) return; const m = Math.min(1, Math.abs(front)), goal = -Math.sign(front) * (Math.sqrt((1 - CV) ** 2 + 4 * CV * m) - (1 - CV)) / (2 * CV) * LOCK * Math.min(1, speed / 4), a = this.angle + (goal - this.angle) * Math.min(1, dt * (9 + speed * .3)); if (Math.abs(a - this.angle) > .05 || this.state.steer) { this.angle = a; this.rim.style.transform = `rotate(${a.toFixed(1)}deg)`; } this.state.steer = 0; }
   release() { this.ends.forEach(f => f()); this.angle = 0; this.turn(); }
   show(on) { this.el.hidden = !on; if (!on) this.release(); }
 }

@@ -17,6 +17,15 @@ function aiOf(v) {
   if (!v.ai) { const name = v.s?.name ?? 'car'; v.ai = { k: -1, d: 0, pace: .95 + .05 * hash01(name, 1), off: (hash01(name, 2) - .5) * .9, slow: 0, recoveries: 0 }; }
   return v.ai;
 }
+// Assisted driving: a light hand on the wheel that knows the road. It only leans the steering towards the track while the car is on it and pointing along it,
+// and lets go as soon as the driver clearly wants to go somewhere else
+export function lend(v, steer, hands) {
+  const sp = v.speed, yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw); if (v.rev || sp < 2) return steer;
+  const n = nearest(v.p.x, v.p.z), o = pt(n.k), c = o.tx * fx + o.tz * fz, dir = c < 0 ? -1 : 1, on = clamp((7 - n.d) / 3, 0, 1) * clamp((Math.abs(c) - .55) / .25, 0, 1) * clamp((sp - 2) / 3, 0, 1); if (on <= 0) return steer;
+  const P = pt(n.k + dir * Math.max(2, Math.round((5 + .6 * sp) * Math.abs(o.tz) / STEP))), dx = P.x - v.p.x, dz = P.z - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz, want = clamp(Math.atan(4 * v.s.wb * lx / (lx * lx + lz * lz)) / Math.max(.08, v.lockNow || .6), -1, 1);
+  const against = clamp((Math.abs(steer - want) - .7) / .5, 0, 1), k = on * (hands ? .42 * (1 - against) : .62);
+  return steer + (want - steer) * k;
+}
 function recover(v, ai, why) {
   const p = pt(ai.k); ai.why = why;
   v.place(p.x + p.tz * ai.off, p.z - p.tx * ai.off, Math.atan2(p.tx, p.tz));
