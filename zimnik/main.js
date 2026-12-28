@@ -1,4 +1,5 @@
 // Game engine: loading, loop, input, cameras, modes.
+import { view as page, turnStyles } from './turn.js';
 import * as THREE from 'three';
 import { NOW, WATER, tarBand, duneBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
 import { Weather, LABEL } from './weather.js';
@@ -19,7 +20,7 @@ import * as Tex from './textures.js';
 
 const store = { get(k, d) { try { return localStorage.getItem('zimnik-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('zimnik-' + k, v); } catch {} } };
 const quality = LITE ? 'low' : 'high';
-const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: 1.75 }, low: { res: 1536, win: 64, cells: 250, grains: 4200, dust: 220, shadow: 1536, log: 110000, q: 0, px: 1.5 } }[quality];
+const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: FAST ? 2 : 1.75 }, low: { res: 1536, win: 64, cells: 250, grains: 4200, dust: 220, shadow: 1536, log: 110000, q: 0, px: 1.5 } }[quality];
 const TICK = 1 / 240, keys = Object.keys(SPECS);
 const S = { car: SPECS[store.get('car')] ? store.get('car') : 'kedr', hour: +store.get('hour', 9.2), flow: store.get('flow', '1') === '1', weather: store.get('weather', 'auto'), km: 0, quality, best: +store.get('best', 0) || 0, mode: 'menu', inGame: false, cam: +store.get('cam', 0) || 0, assist: store.get('assist', 'assisted'), lamps: null, paused: false, orbit: .7 };
 const canvas = document.getElementById('game');
@@ -29,14 +30,14 @@ const wait = () => new Promise(r => setTimeout(r, 16));
 
 /* ---------- loading ---------- */
 async function load() {
-  hud = new Hud(handlers); const step = async (f, t) => { hud.loading(f, t); await wait(); };
+  hud = new Hud(handlers); turnStyles(); const step = async (f, t) => { hud.loading(f, t); await wait(); };
   await step(.08, 'Laying the land');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw Error('WebGL 2 is not available');
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   if (FAST) { const sm = renderer.shadowMap, was = sm.render; sm.render = (...a) => { const on = sm.autoUpdate || sm.needsUpdate; if (on) for (const m of models) m.cast?.(true); was.apply(sm, a); if (on) for (const m of models) m.cast?.(false); }; }
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, .001); camera = new THREE.PerspectiveCamera(60, 1, .12, 6000);
-  makeTextures(renderer); const url = f => new URL('./' + f, import.meta.url).href, small = Math.min(innerWidth, innerHeight) < 600;
+  makeTextures(renderer); const url = f => new URL('./' + f, import.meta.url).href, small = Math.min(page.w, page.h) < 600;
   const pbrWait = Tex.loadGround(url('tex/ground.ktx2'), renderer, LITE).catch(e => console.warn('Ground textures unavailable', e)), skyWait = loadSkies(url);
   land = new Stream(renderer); land.light(U.uSun.value.set(.8, .3, .5)); await land.fill(trackX(0), 0, k => hud.loading(.08 + .27 * k, 'Laying the land'));
   terrain = makeTerrain(Q.cells); scene.add(sky = makeSky(), terrain); terrain.userData.follow(0, 0); await step(.4, 'Growing the forest'); forest = await makeForest(Q.q, url, renderer); scene.add(forest.group, flakes = makeSnowfall(quality === 'low' ? 8500 : 15000), rain = makeRain(quality === 'low' ? 2600 : 5000)); await step(.55, 'Building the villages');
@@ -78,7 +79,7 @@ let lens = null; const LENS = { uniforms: { tDiffuse: { value: null }, uSpeed: {
       s*=1.-.62*smoothstep(.16,.62,e); s+=(rnd(gl_FragCoord.xy+fract(uTime)*91.)-.5)*.016; gl_FragColor=vec4(s,1.); }` };
 
 let ratio = Math.min(devicePixelRatio || 1, Q.px), pace = 1;
-function resize() { if (!renderer) return; const w = innerWidth, h = innerHeight; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer?.setPixelRatio(ratio); composer?.setSize(w, h); if (cine && !composer) cine.setSize(w * ratio, h * ratio); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+function resize() { if (!renderer) return; const w = page.w, h = page.h; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); composer?.setPixelRatio(ratio); composer?.setSize(w, h); if (cine && !composer) cine.setSize(w * ratio, h * ratio); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize);
 
 /* ---------- cars, time, modes ---------- */
@@ -172,7 +173,7 @@ const feel = new THREE.Vector3(), headP = [0, 0, 0], headV = [0, 0, 0], eye0 = n
 let lowSide = 1, chase = null, shake = 0, roll = 0, swoop = null; const dir = new THREE.Vector3(), want = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), aim2 = new THREE.Vector3(), base = new THREE.Vector3(), keepPos = new THREE.Vector3();
 function view(dt, v) {
   const tall = camera.aspect < 1, sp = v.speed, ease = k => chase ? 1 - Math.exp(-k * dt) : 1; let fov = 58, up = 0;
-  if (S.mode === 'menu') { S.orbit += dt * .12; const r = tall ? 8.6 : innerHeight < 480 ? 11 : 6.4; want.set(Math.sin(S.orbit) * r, 1.5, Math.cos(S.orbit) * r).add(v.p); aim.copy(v.p); aim.y += tall ? -.2 : .15; camera.position.copy(want); look.copy(aim); fov = 42; chase = null; }
+  if (S.mode === 'menu') { S.orbit += dt * .12; const r = tall ? 8.6 : page.h < 480 ? 11 : 6.4; want.set(Math.sin(S.orbit) * r, 1.5, Math.cos(S.orbit) * r).add(v.p); aim.copy(v.p); aim.y += tall ? -.2 : .15; camera.position.copy(want); look.copy(aim); fov = 42; chase = null; }
   else {
     dir.set(0, 0, 1).applyQuaternion(v.q); dir.y = 0; dir.normalize(); if (sp > 3 && v.v.dot(dir) > 0) { aim.copy(v.v).setY(0).normalize(); dir.lerp(aim, .62 * clamp((sp - 3) / 6, 0, 1)).normalize(); }   // follow travel, not the nose
     if (S.cam === 0) { const G = v.g, k = Math.min(1, dt * 5); feel.z += (clamp(G.z, -11, 9) - feel.z) * k; feel.x += (clamp(G.x, -9, 9) - feel.x) * k; feel.y += (clamp(v.w.y, -1.6, 1.6) - feel.y) * Math.min(1, dt * 3.5);
@@ -198,7 +199,7 @@ function view(dt, v) {
   camera.lookAt(look); if (S.mode === 'drive') camera.rotateZ(roll); if (up) { camera.rotateX(Math.sin(time * 47) * up * .5); camera.rotateZ(Math.sin(time * 39 + 1) * up * .5); }
   fov = tall ? Math.min(82, fov * 1.22) : fov; if (Math.abs(camera.fov - fov) > .05) { camera.fov = lerp(camera.fov, fov, S.mode === 'menu' ? 1 : Math.min(1, dt * 5)); camera.updateProjectionMatrix(); }
   { const q = lens ? lens.uniforms : cine ? cine.fin.uniforms : null; if (q) { aim2.set(0, 0, -1).applyQuaternion(camera.quaternion); q.uTime.value = time % 100; q.uHit.value = shake; q.uHeat.value = S.cam === 3 && S.mode === 'drive' ? 0 : cine ? cine.heat ?? 0 : .5; q.uHorizon.value = .5 - Math.tan(Math.asin(clamp(aim2.y, -.99, .99))) / (2 * Math.tan(camera.fov * Math.PI / 360)); } }
-  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = clamp((seat ? .0062 : .0145) / Math.max(dt, 1 / 144), .12, 1.4); } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
+  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = clamp((seat ? .0055 : FAST ? .0105 : .0145) / Math.max(dt, 1 / 144), .12, 1.4); } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
   cine?.glow(props.glows || [], camera.position, night, time);
   return keep;
 }
@@ -207,12 +208,12 @@ function view(dt, v) {
 const draw = () => { terrain.userData.see(camera, vehicles[0].p.y); composer ? composer.render() : cine ? cine.render(null) : renderer.render(scene, camera); };
 let last = 0, slow = 0, fast = 0, avg = 16, skip = 0, settleT = 3; const top = ratio; if (LITE) { ratio = Math.min(ratio, 1.15); }
 // Frame rate comes first, in this order: a little sharpness, then slow effects every other frame, then a steady 30 pictures a second, then more sharpness.
-// Tablets: the picture keeps its size and all its effects; only how many new samples arrive per frame is adjusted. First aim: 60 a second. If that
-// is out of reach, a steady 30 with more samples in each frame, and from there it feels its way up to what the device can hold.
-let cap = 1, calm = 0; function tuneFast(ms) {
+// Tablets: detail comes first. The picture is drawn at nearly the full sharpness of the screen and the frame rate gives way: 60 a second only if that costs
+// nothing, else a steady 30. Sharpness is touched last, a little at a time, and never goes back to a soft picture.
+const LEAST = .62; let cap = 1, calm = 0; function tuneFast(ms) {
   if ((settleT -= ms / 1000) > 0) return; avg += (Math.min(ms, 120) - avg) * .06; calm += ms / 1000; const to = (s, wait = 1) => { cine.scale = s; resize(); settleT = wait; calm = 0; slow = 0; }, sc = cine.scale;
-  if (avg > (pace === 2 ? 35.8 : 18.9)) { if (++slow < 40) return; if (pace === 1) { if (sc > .56) { cap = Math.min(cap, sc - .01); to(Math.max(.55, sc - .08)); } else { pace = 2; avg = 33; cap = 1; to(.66, 1.5); } } else if (sc > .43) { cap = Math.min(cap, sc - .01); to(Math.max(.42, sc - .08)); avg = 33; } }
-  else { slow = 0; if (calm > (pace === 2 ? 6 : 12) && sc + .08 <= Math.min(cap, 1) + 1e-6) to(sc + .08, 1); }
+  if (avg > (pace === 2 ? 45 : 18.9)) { if (++slow < 40) return; if (pace === 1) { pace = 2; avg = 33; settleT = 1.5; slow = 0; calm = 0; } else if (sc > LEAST + .01) { cap = Math.min(cap, sc - .01); to(Math.max(LEAST, sc - .06)); avg = 40; } }
+  else { slow = 0; if (calm > 8 && avg < (pace === 2 ? 35.5 : 17.6) && sc + .06 <= Math.min(cap, 1) + 1e-6) to(sc + .06, 1); }
 }
 function tune(ms) {
   if (FAST && cine) return tuneFast(ms);

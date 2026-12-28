@@ -1,6 +1,7 @@
 // Zimnik HUD: menu, winter driving display, minimap and large map, results, toasts.
 // Owned by the hud agent. Touch driving controls live in touch.js (lead).
 // The world is endless: maps are built from world exports read at run time, with fallbacks until they exist.
+import { view as page } from './turn.js';
 import * as world from './world.js';
 import { SPECS } from './specs.js';
 import { Touch } from './touch.js';
@@ -532,7 +533,7 @@ export class Hud {
     this.bigOpen = force ?? !this.bigOpen;
     this.el.big.hidden = !this.bigOpen;
     if (this.bigOpen) {
-      const css = Math.round(Math.min(BIG_CSS_MAX, Math.min(innerWidth, innerHeight) * 0.9));
+      const css = Math.round(Math.min(BIG_CSS_MAX, Math.min(page.w, page.h) * 0.9));
       this.bigPx = Math.round(css * this.dpr);
       this.el.bigc.width = this.el.bigc.height = this.bigPx;
       this.el.bigc.style.width = this.el.bigc.style.height = css + 'px';

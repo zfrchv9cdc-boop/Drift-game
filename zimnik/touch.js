@@ -1,5 +1,6 @@
 // On-screen steering wheel, pressure-style pedals and a handbrake lever.
 // The art is modelled in three.js and rendered once by Touch.paint() at 2x; the SVG below is the fallback until then.
+import { touchAt, boxOf } from './turn.js';
 const LOCK = 360;                       // degrees of wheel rotation from centre to full lock
 const CSS = `
 .pad{position:fixed;inset:0;z-index:5;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;--w:min(230px,44vw,52vh);--u:calc(var(--w)/230)}
@@ -181,9 +182,9 @@ export class Touch {
   }
   // Turn the rim around its centre, exactly like a real wheel; grab it anywhere
   wheel(el) {
-    let last = 0, cx = 0, cy = 0; const at = e => Math.atan2(e.clientY - cy, e.clientX - cx) * 57.2958;
-    this.grab(el, e => { const b = el.getBoundingClientRect(); cx = b.left + b.width / 2; cy = b.top + b.height / 2; last = at(e); this.state.free = false; },
-      e => { if (Math.hypot(e.clientX - cx, e.clientY - cy) < 16) return; const a = at(e); let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360; last = a; this.angle = clamp(this.angle + d, -LOCK, LOCK); this.turn(); }, () => { this.state.free = true; });
+    let last = 0, cx = 0, cy = 0; const at = e => { const q = touchAt(e); return Math.atan2(q.y - cy, q.x - cx) * 57.2958; };
+    this.grab(el, e => { const b = boxOf(el); cx = b.left + b.width / 2; cy = b.top + b.height / 2; last = at(e); this.state.free = false; },
+      e => { { const q = touchAt(e); if (Math.hypot(q.x - cx, q.y - cy) < 16) return; } const a = at(e); let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360; last = a; this.angle = clamp(this.angle + d, -LOCK, LOCK); this.turn(); }, () => { this.state.free = true; });
   }
   turn() { const k = this.angle / LOCK; { const m = Math.abs(k); this.state.steer = -Math.sign(k) * m * (1.42 - .42 * m); } this.rim.style.transform = `rotate(${this.angle.toFixed(1)}deg)`; }
   // Pedals are analogue: touching half-presses, sliding the finger up presses harder, down eases off.
@@ -195,7 +196,7 @@ export class Touch {
       art.style.transform = `translateY(${(v * 6).toFixed(1)}%) rotateX(${(v * 34).toFixed(1)}deg) scaleY(${(1 - v * .06).toFixed(3)})`;
       art.style.filter = v ? `brightness(${1 - v * .2})` : '';
     };
-    this.grab(el, e => { const b = el.getBoundingClientRect(); y0 = e.clientY; v0 = clamp(1.12 - (e.clientY - b.top) / b.height * .85, .35, 1); set(v0); navigator.vibrate?.(6); }, e => set(clamp(v0 + (y0 - e.clientY) / (el.clientHeight * .7), .06, 1)), () => set(0));
+    this.grab(el, e => { const b = boxOf(el); y0 = touchAt(e).y; v0 = clamp(1.12 - (y0 - b.top) / b.height * .85, .35, 1); set(v0); navigator.vibrate?.(6); }, e => set(clamp(v0 + (y0 - touchAt(e).y) / (el.clientHeight * .7), .06, 1)), () => set(0));
   }
   lever(el) { const art = el.querySelector('svg'), set = v => { this.state.hand = v; art.style.transform = v ? 'rotate(-24deg)' : ''; }; this.grab(el, () => { set(true); navigator.vibrate?.(14); }, () => {}, () => set(false)); }
   // Called every frame. With no hand on it, the wheel spins with the front tyres and the slide.
