@@ -116,7 +116,7 @@ addEventListener('keydown', e => { if (typing(e) && S.mode !== 'drive') return; 
 addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
 const on = (...c) => c.some(k => held.has(k)) ? 1 : 0;
 function input(dt) {
-  const want = on('ArrowLeft', 'KeyA') - on('ArrowRight', 'KeyD'), rate = want === 0 ? 7 : Math.sign(want) !== Math.sign(kSteer) ? 8 : 3.4; kSteer += clamp(want - kSteer, -rate * dt, rate * dt);
+  const want = on('ArrowLeft', 'KeyA') - on('ArrowRight', 'KeyD'), rate = want === 0 ? 4.5 : Math.sign(want) !== Math.sign(kSteer) ? 5.5 : 2.1; kSteer += clamp(want - kSteer, -rate * dt, rate * dt);
   const t = hud.touch || {}, o = { steer: kSteer + (t.steer || 0), throttle: Math.max(on('ArrowUp', 'KeyW'), t.throttle || 0), brake: Math.max(on('ArrowDown', 'KeyS'), t.brake || 0), hand: !!(on('Space') || t.hand) };
   const g = navigator.getGamepads?.().find?.(Boolean); if (g) { const x = g.axes[0] || 0, b = i => g.buttons[i]?.value || 0; if (Math.abs(x) > .1) o.steer -= Math.sign(x) * ((Math.abs(x) - .1) / .9) ** 1.4; o.throttle = Math.max(o.throttle, b(7)); o.brake = Math.max(o.brake, b(6)); o.hand ||= b(0) > .5 || b(5) > .5; const now = (b(3) > .5) | (b(1) > .5) << 1 | (b(9) > .5) << 2, hit = now & ~padWas; padWas = now; if (hit & 1) handlers.onCamera(); if (hit & 2) handlers.onReset(); if (hit & 4) handlers.onMenu(); }
   o.steer = clamp(o.steer, -1, 1); o.free = want === 0 && Math.abs(o.steer) < .04 && t.free !== false; return o;
@@ -128,7 +128,7 @@ const safe = new THREE.Vector3(); let slowmo = 0, airT = 0, intro = 0, rumbleT =
 function rumble(strong, weak, ms) { if (time < rumbleT) return; rumbleT = time + ms / 1000; const g = navigator.getGamepads?.().find?.(Boolean); g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}); }
 let acc = 0, tick = 0, time = 0, strokes = [], dirt = 0; const HOLD = { steer: 0, throttle: 0, brake: 0, hand: true };
 function frame(dt, inp) {
-  if (S.mode === 'drive') hud.pad?.follow?.(dt, vehicles[0].steer, vehicles[0].speed);
+  if (S.mode === 'drive') hud.pad?.follow?.(dt, vehicles[0].steer / Math.max(.08, vehicles[0].lockNow || .6), vehicles[0].speed);
   dt = Math.min(dt, .05); time += dt; if (slowmo > 0) { slowmo -= dt; dt *= .35; } const drive = S.mode === 'drive', me = vehicles[0];
   if (drive || !S.inGame) {
     const ai = vehicles.map((v, i) => !drive || race?.state === 'countdown' ? HOLD : i || race?.state === 'done' ? aiInput(v, dt) : inp || HOLD); let hit = 0;
@@ -168,14 +168,16 @@ function bump() { for (let i = 0; i < vehicles.length; i++) for (let j = i + 1; 
 function trail(v) { const s = strokes; if (!v.grounded) { s.length = 0; return; } if (!s.length) { s[0] = v.p.x; s[1] = v.p.z; } else { const d = Math.hypot(v.p.x - s[0], v.p.z - s[1]); if (d > 1.5) { if (d < 12) hud.trail(s[0], s[1], v.p.x, v.p.z); s[0] = v.p.x; s[1] = v.p.z; } } }
 
 /* ---------- cameras ---------- */
-const headP = [0, 0, 0], headV = [0, 0, 0], eye0 = new THREE.Vector3(.36, .75, .1), UP = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(0, 1, 0); let gaze = 0;
+const feel = new THREE.Vector3(), headP = [0, 0, 0], headV = [0, 0, 0], eye0 = new THREE.Vector3(.36, .75, .1), UP = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(0, 1, 0); let gaze = 0;
 let lowSide = 1, chase = null, shake = 0, roll = 0, swoop = null; const dir = new THREE.Vector3(), want = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), aim2 = new THREE.Vector3(), base = new THREE.Vector3(), keepPos = new THREE.Vector3();
 function view(dt, v) {
   const tall = camera.aspect < 1, sp = v.speed, ease = k => chase ? 1 - Math.exp(-k * dt) : 1; let fov = 58, up = 0;
   if (S.mode === 'menu') { S.orbit += dt * .12; const r = tall ? 8.6 : innerHeight < 480 ? 11 : 6.4; want.set(Math.sin(S.orbit) * r, 1.5, Math.cos(S.orbit) * r).add(v.p); aim.copy(v.p); aim.y += tall ? -.2 : .15; camera.position.copy(want); look.copy(aim); fov = 42; chase = null; }
   else {
     dir.set(0, 0, 1).applyQuaternion(v.q); dir.y = 0; dir.normalize(); if (sp > 3 && v.v.dot(dir) > 0) { aim.copy(v.v).setY(0).normalize(); dir.lerp(aim, .62 * clamp((sp - 3) / 6, 0, 1)).normalize(); }   // follow travel, not the nose
-    if (S.cam === 0) { const r = 5.7 + sp * .035 + (tall ? 1.4 : 0); want.copy(v.p).addScaledVector(dir, -r); want.y += 1.75 + (tall ? .5 : 0); aim.copy(v.p).addScaledVector(dir, 2.2); aim.y += .55; fov = 58 + clamp(sp, 0, 40) * .42; }
+    if (S.cam === 0) { const G = v.g, k = Math.min(1, dt * 5); feel.z += (clamp(G.z, -11, 9) - feel.z) * k; feel.x += (clamp(G.x, -9, 9) - feel.x) * k; feel.y += (clamp(v.w.y, -1.6, 1.6) - feel.y) * Math.min(1, dt * 3.5);
+      // the camera has weight too: it is left behind when the car pulls away, runs up on it under braking and looks into the bend
+      const r = 5.6 + sp * .03 + clamp(feel.z * .085, -.55, .65) + (tall ? 1.4 : 0); want.copy(v.p).addScaledVector(dir, -r); want.y += 1.75 + (tall ? .5 : 0); aim.copy(v.p).addScaledVector(dir, 2.2); aim.y += .55; aim.x += dir.z * feel.y * 1.1; aim.z -= dir.x * feel.y * 1.1; want.x -= dir.z * feel.x * .035; want.z += dir.x * feel.x * .035; fov = 57 + clamp(sp, 0, 40) * .55 + clamp(feel.z * .8, -4, 5); }
     else if (S.cam === 1) { want.copy(v.p).addScaledVector(dir, -2.4); { const s = lowSide += ((v.beta > .12 ? -1 : v.beta < -.12 ? 1 : Math.sign(lowSide) || 1) - lowSide) * Math.min(1, dt * 2.5); want.x += dir.z * 4.2 * s; want.z -= dir.x * 4.2 * s; } want.y += .35; aim.copy(v.p); aim.y -= .1; fov = 62; }
     else if (S.cam === 2) {
       // The driver's head: pushed by the car's accelerations, turned into the corner, fighting the bumps
@@ -186,8 +188,9 @@ function view(dt, v) {
     else { want.set(v.p.x, v.p.y + (tall ? 85 : 62), v.p.z - 14); aim.copy(v.p); fov = 52; }
     if (S.cam === 2) { camera.position.copy(want); look.copy(aim); } else { camera.position.lerp(want, ease(S.cam === 3 ? 4 : 7)); look.lerp(aim, ease(11)); if (S.cam !== 3) { const d = camera.position.distanceTo(v.p); if (d > 11) camera.position.lerpVectors(v.p, camera.position, 11 / d); } }
     if (intro > 0 && S.cam < 2) { intro = Math.max(0, intro - dt / 2.4); const k = intro * intro * (3 - 2 * intro), a = k * 2.5, dx = camera.position.x - v.p.x, dz = camera.position.z - v.p.z, cs = Math.cos(a), sn = Math.sin(a), s = 1 - .3 * k; want.set(v.p.x + (dx * cs - dz * sn) * s, lerp(camera.position.y, v.p.y + .35, k), v.p.z + (dx * sn + dz * cs) * s); swoop = want; } else swoop = null;
-    roll += ((S.cam < 2 ? clamp(v.beta, -.8, .8) * .055 * clamp(sp / 15, 0, 1) : 0) - roll) * Math.min(1, dt * 3);
-    chase = true; shake = Math.max(0, shake - dt * 2.2); const b = S.cam === 3 ? 0 : S.cam === 2 ? shake * .05 : (v.grounded ? sp * .0005 : 0) + shake * .12; up = b;
+    let rough = 0; for (const w of v.wheels) if (w.on) rough += Math.abs(w.vh); rough = Math.min(1, rough * .16);      // what the wheels go through reaches the picture
+    roll += ((S.cam < 2 ? clamp(v.beta, -.8, .8) * .055 * clamp(sp / 15, 0, 1) + feel.x * .0022 : 0) - roll) * Math.min(1, dt * 3);
+    chase = true; shake = Math.max(0, shake - dt * 2.2); const b = S.cam === 3 ? 0 : S.cam === 2 ? shake * .05 : (v.grounded ? sp * .0004 + rough * .009 * clamp(sp / 8, 0, 1) : 0) + shake * .12; up = b;
   }
   if (S.mode === 'menu' || S.cam < 2) { const g = heightFast(camera.position.x, camera.position.z) + (S.cam === 1 ? .35 : .6); if (camera.position.y < g) camera.position.y = g; }
   const keep = swoop && keepPos.copy(camera.position); if (swoop) { camera.position.copy(swoop); camera.position.y = Math.max(camera.position.y, heightFast(swoop.x, swoop.z) + .4); look.copy(v.p); }
@@ -195,7 +198,7 @@ function view(dt, v) {
   camera.lookAt(look); if (S.mode === 'drive') camera.rotateZ(roll); if (up) { camera.rotateX(Math.sin(time * 47) * up * .5); camera.rotateZ(Math.sin(time * 39 + 1) * up * .5); }
   fov = tall ? Math.min(82, fov * 1.22) : fov; if (Math.abs(camera.fov - fov) > .05) { camera.fov = lerp(camera.fov, fov, S.mode === 'menu' ? 1 : Math.min(1, dt * 5)); camera.updateProjectionMatrix(); }
   { const q = lens ? lens.uniforms : cine ? cine.fin.uniforms : null; if (q) { aim2.set(0, 0, -1).applyQuaternion(camera.quaternion); q.uTime.value = time % 100; q.uHit.value = shake; q.uHeat.value = S.cam === 3 && S.mode === 'drive' ? 0 : cine ? cine.heat ?? 0 : .5; q.uHorizon.value = .5 - Math.tan(Math.asin(clamp(aim2.y, -.99, .99))) / (2 * Math.tan(camera.fov * Math.PI / 360)); } }
-  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = seat ? .2 : .32; } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
+  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = clamp((seat ? .0062 : .0145) / Math.max(dt, 1 / 144), .12, 1.4); } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
   cine?.glow(props.glows || [], camera.position, night, time);
   return keep;
 }

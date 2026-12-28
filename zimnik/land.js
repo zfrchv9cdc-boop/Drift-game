@@ -54,8 +54,11 @@ function base(x, z, lk) {          // rolling moraine that dips to the water at 
 const prof = new Map();
 function trackY(i) {              // graded height of the track every 3 m
   let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -5; o <= 5; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
-  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 11) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3); y = lerp(y, WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
+  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 11) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.80 * noise(z * .062, 71) + .48 * noise(z * .155, 23) + .27 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
 }
+// How rough the track is here: smooth stretches to breathe, then humps, whoops and banked, twisted ground
+export const roughAt = z => (.28 + .72 * smooth(-.12, .34, noise(z * .0052, 51.3))) * smooth(24, 70, Math.abs(z)) * (1 - .92 * tarAt(z));
+const lean = z => (.115 * noise(z * .031, 8.2) + .055 * noise(z * .083, 61)) * roughAt(z);      // sideways tilt, metres per metre
 /* ---------- places beside the track ---------- */
 const KINDS = ['wreck', 'cabin', 'camp', 'tower', 'village', 'chapel', 'sawmill', 'wreck', 'cabin'], RAD = { cabin: 15, village: 50, sawmill: 27, jetty: 13, tower: 13, camp: 19, wreck: 9, chapel: 16 }, siteMemo = new Map();
 export function siteAt(k) { let s = siteMemo.get(k); if (s) return s;
@@ -79,7 +82,7 @@ export function makeTile(tx, tz) {
   for (let j = 0, o = 0; j < TILE; j++) for (let q = 0; q < TILE; q++, o++) {
     const x = x0 + q * CELL, z = z0 + j * CELL, d = D[o]; let y = base(x, z, lk);
     for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 2) y = lerp(y, s.y, smooth(s.r * 2, s.r * 1.05, e)); }
-    const cut = smooth(19, 3.2, d); if (d < 30) y = lerp(y, Y[o], cut);
+    const cut = smooth(19, 3.2, d); if (d < 30) y = lerp(y, Y[o] - clamp(L[o], -4, 4) * lean(z), cut);
     // water: how far below the common level the bed lies (negative = dry land)
     let b = (3.4 + 2.2 * noise(x * .03, z * .03) - stream(x, z)) * .16, fr = 0; for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z) + l.R * (.42 * noise(x * .011 + l.x, z * .011) + .14 * noise(x * .034, z * .034 + l.z)), c = (l.R - e) * .06; if (c > b) { b = c; fr = l.frozen; } }
     let ice = false; if (b > -1.6) { const wade = d < 7; y = b < 0 ? lerp(y, Math.min(y, WATER + .45), smooth(-1.6, -.15, b) * (1 - cut)) - (wade ? 0 : .45 * smooth(-.2, 0, b)) : wade ? Math.min(y, WATER - .12) : WATER - Math.min(.12 + b * 1.15, 1.5); ice = b > .02 && !wade && (b < .14 + .4 * Math.max(0, noise(x * .03, z * .03)) || fr > .5 + .9 * noise(x * .014, z * .014)); if (ice) y = WATER + .05; }
@@ -117,7 +120,7 @@ export function forestAt(x, z) { return TREES[(Math.round(z / CELL) & M1) * N + 
 // The old wheel ruts of the track, rocks and roots included; identical in the shader (trailDY)
 export function trailDY(lat, s, d, mud, stony = 0) {
   if (d > 2.6) return 0; const a = Math.abs(lat), n = .5 + .5 * Math.sin(s * .21 + 3 * Math.sin(s * .05)), f = 1 - smooth(1.9, 2.6, d), root = Math.sin(s * .9 + lat * .55 + 2 * Math.sin(s * .13));
-  return f * (-(.045 + .13 * mud) * (.5 + .9 * n) * Math.exp(-(((a - .80) / .23) ** 2)) + .045 * Math.exp(-((a / .34) ** 2)) + .06 * Math.exp(-(((a - 1.45) / .24) ** 2)) + (.012 + .03 * mud) * Math.sin(s * 1.7 + lat * 1.3) * Math.sin(s * .63) + .075 * stony * smooth(.90, 1, root));
+  return f * (-(.050 + .155 * mud) * (.5 + .9 * n) * Math.exp(-(((a - .80) / .23) ** 2)) + .045 * Math.exp(-((a / .34) ** 2)) + .06 * Math.exp(-(((a - 1.45) / .24) ** 2)) + (.020 + .034 * mud) * Math.sin(s * 1.7 + lat * 1.3) * Math.sin(s * .63) + .092 * stony * smooth(.90, 1, root));
 }
 export const cond = { wet: 0, snow: .2 };           // set by the weather
 //            snow  mud   ice  trail water floor tarmac sand

@@ -38,7 +38,7 @@ const EDITS = [
     gM=0.; gS=0.; gChip=0.; gT=0.; gD=0.; gDn=vec3(0.);
     if(uPaint>.5){ gChip=step(.5,vP.x)*step(.66,grain*.55+n2*.45); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.16,.16,.15),vec3(.13,.05,.02),step(.62,n1)),gChip); }
     else { float t=vP.w; if(t>.5&&t<1.5) diffuseColor.rgb*=.78+.44*grain; else if(t>1.5&&t<2.5) diffuseColor.rgb*=.72+.56*texture2D(uJN,vO.xy*11.+vO.z*9.).b; else if(t>2.5) diffuseColor.rgb*=.9+.2*grain; }
-    vec4 sp=vec4(0.); if(uMode==0.||uMode==4.){ vec3 fa=abs(vON); vec2 q; if(fa.y>fa.x&&fa.y>fa.z) q=vec2(1.,1.)+vec2((vO.x+1.)*.5,(vO.z+2.2)/4.4); else if(fa.x>fa.z) q=vec2(vON.x>0.?0.:1.,0.)+vec2((vO.z+2.2)/4.4,vO.y*.5); else q=vec2(vON.z>0.?2.:0.,vON.z>0.?0.:1.)+vec2((vO.x+1.)*.5,vO.y*.5); vec2 cl=floor(clamp(q,vec2(0.),vec2(2.99,1.99))); sp=texture2D(jSplat,(cl+clamp(q-cl,.004,.996))/vec2(3.,2.)); sp.rg=smoothstep(.22,.55,sp.rg+(grain-.5)*.22*step(.05,sp.rg)); if(fa.y>.7&&vON.y<0.) sp=vec4(0.); }
+    vec4 sp=vec4(0.); if(uMode==0.||uMode==4.){ vec3 fa=abs(vON); vec2 q; if(fa.y>fa.x&&fa.y>fa.z) q=vec2(1.,1.)+vec2((vO.x+1.)*.5,(vO.z+2.2)/4.4); else if(fa.x>fa.z) q=vec2(vON.x>0.?0.:1.,0.)+vec2((vO.z+2.2)/4.4,vO.y*.5); else q=vec2(vON.z>0.?2.:0.,vON.z>0.?0.:1.)+vec2((vO.x+1.)*.5,vO.y*.5); vec2 cl=floor(clamp(q,vec2(0.),vec2(2.99,1.99))); sp=texture2D(jSplat,(cl+clamp(q-cl,.004,.996))/vec2(3.,2.)); sp.rg=smoothstep(.22,.55,sp.rg+(grain-.5)*.22*step(.05,sp.rg)); if(fa.y>.7&&vON.y<0.||abs(vO.x)>1.) sp=vec4(0.); }
     if(uMode!=3.){
       float thick=0., arch=0.;
       if(uMode==0.||uMode==4.){
@@ -131,6 +131,323 @@ const F = {
 // rings and balls with segment counts that follow the level
 const torus = (R, r, a = 6, b = 18, arc) => new THREE.TorusGeometry(R, r, lv > 1 ? 3 : lv ? Math.max(4, a - 2) : a, lv > 1 ? Math.max(5, b / 3 | 0) : lv ? Math.max(8, b * .7 | 0) : b, arc);
 const ball = (r, a = 12, b = 8, ...rest) => new THREE.SphereGeometry(r, lv > 1 ? Math.max(6, a / 3 | 0) : lv ? Math.max(8, a * .7 | 0) : a, lv > 1 ? Math.max(3, b / 3 | 0) : lv ? Math.max(5, b * .7 | 0) : b, ...rest);
+
+/* ================= the steering wheel's travel, shared by every car ================= */
+const GRIP = 1.75, REGRIP = .5, SLIDE = .7;   // hands go with the rim to about 100 degrees, then ease back and take it again
+function handTurn(a, lag = 0) {
+  const s = Math.sign(a), m = Math.abs(a) - GRIP - lag; if (m <= 0) return [a, 0];
+  const top = GRIP + lag, back = REGRIP + lag, p = m % (SLIDE + top - back);
+  if (p >= SLIDE) return [s * (back + p - SLIDE), 0];
+  const k = p / SLIDE; return [s * (top - (top - back) * k * k * (3 - 2 * k)), Math.sin(k * PI)];
+}
+
+/* ================= Kedr's cabin: a used Siberian 4x4, seen from the driver's seat ================= */
+let kedrSheets = null;
+// one printed sheet for faces, symbols and paper; a second one says what glows at night
+function kedrPrint() {
+  if (kedrSheets) return kedrSheets;
+  const make = () => { const c = document.createElement('canvas'); c.width = 1024; c.height = 512; return [c, c.getContext('2d')]; };
+  const [c, g] = make(), [e, h] = make(), both = fn => { fn(g, false); fn(h, true); };
+  g.fillStyle = '#151617'; g.fillRect(0, 0, 1024, 512); h.fillStyle = '#000'; h.fillRect(0, 0, 1024, 512);
+  const text = (x, t, px, X, Y, col, font = 'Arial, sans-serif') => { x.fillStyle = col; x.font = `bold ${px}px ${font}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, X, Y); };
+  // instrument cluster: 2000 px a metre, x from body +.6 (screen left) to +.2, y from 1.47 down to 1.30
+  const X = bx => (.6 - bx) * 2000, Yy = by => (1.47 - by) * 2000;
+  both((x, lit) => {
+    if (!lit) { x.fillStyle = '#1a1b1c'; x.fillRect(0, 0, 800, 340); }
+    const ink = lit ? '#b9e6c0' : '#e6e1cf';
+    const dial = (bx, by, r, label, nums, red) => {
+      const cx = X(bx), cy = Yy(by), R = r * 2000;
+      if (!lit) { x.fillStyle = '#08090a'; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.fill(); }
+      const at = (f, k) => { const a = -PI * .75 + f * PI * 1.5; return [cx + Math.sin(a) * R * k, cy - Math.cos(a) * R * k]; };
+      const n = (nums.length - 1) * (R > 80 ? 4 : 2);
+      for (let i = 0; i <= n; i++) { const f = i / n, major = i % (n / (nums.length - 1)) === 0; x.strokeStyle = red && f >= red[0] && f <= red[1] ? '#e0452c' : ink; x.lineWidth = major ? Math.max(3, R * .035) : 2; x.beginPath(); x.moveTo(...at(f, .9)); x.lineTo(...at(f, major ? .73 : .81)); x.stroke(); }
+      if (R > 80) nums.forEach((t, i) => text(x, t, R * .15 | 0, ...at(i / (nums.length - 1), .56), ink));
+      else { text(x, nums[0], 15, ...at(.02, .45), ink); text(x, nums[nums.length - 1], 15, ...at(.98, .45), ink); }
+      text(x, label, R > 80 ? 20 : 14, cx, cy + R * (R > 80 ? .42 : .48), ink);
+    };
+    dial(.505, 1.398, .058, 'km/h', ['0', '20', '40', '60', '80', '100', '120', '140', '160']);
+    dial(.295, 1.398, .058, 'x1000', ['0', '1', '2', '3', '4', '5', '6'], [.8, 1]);
+    dial(.4, 1.438, .027, 'FUEL', ['E', '', 'F'], [0, .15]);
+    dial(.4, 1.38, .027, '\u00b0C', ['40', '', '120'], [.82, 1]);
+    dial(.4, 1.322, .027, 'OIL', ['0', '', '8'], [0, .1]);
+    if (!lit) { x.fillStyle = '#d8d3c0'; x.fillRect(X(.505) - 42, Yy(1.398) + 28, 84, 18); text(x, '0 8 6 4 1 2', 15, X(.505), Yy(1.398) + 37, '#111'); }
+  });
+  // paper map (folded, much used): 224 x 340 at x 800
+  g.fillStyle = '#d9cfae'; g.fillRect(800, 0, 224, 340); g.fillStyle = '#b7c49a';
+  for (const [x, y, r] of [[850, 60, 44], [960, 130, 58], [880, 250, 50], [990, 290, 30]]) { g.beginPath(); g.ellipse(x, y, r, r * .7, .6, 0, TAU); g.fill(); }
+  g.strokeStyle = '#5f86a8'; g.lineWidth = 7; g.beginPath(); g.moveTo(800, 90); g.bezierCurveTo(900, 130, 850, 210, 1024, 230); g.stroke();
+  g.strokeStyle = '#b0402c'; g.lineWidth = 3; g.setLineDash([9, 5]); g.beginPath(); g.moveTo(830, 320); g.lineTo(890, 200); g.lineTo(960, 170); g.lineTo(975, 40); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = 'rgba(80,60,30,.35)'; g.lineWidth = 2; for (const x of [875, 950]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 340); g.stroke(); } g.beginPath(); g.moveTo(800, 170); g.lineTo(1024, 170); g.stroke();
+  text(g, 'ZIMNIK  1:100 000', 17, 912, 18, '#3a3226');
+  // radio: 420 x 110 at (0, 340)
+  g.fillStyle = '#1d1e20'; g.fillRect(0, 340, 420, 110); g.fillStyle = '#04110c'; g.fillRect(96, 354, 228, 52);
+  both((x, lit) => { text(x, 'FM 101.4', 34, 210, 381, lit ? '#8cf7b0' : '#4fbf78', 'monospace'); for (let i = 0; i < 6; i++) { x.fillStyle = lit ? '#2b6b46' : '#2a2c2f'; x.fillRect(100 + i * 38, 418, 30, 18); text(x, String(i + 1), 13, 115 + i * 38, 427, lit ? '#cfe' : '#bbb'); } });
+  for (const x of [48, 372]) { g.fillStyle = '#0c0c0d'; g.beginPath(); g.arc(x, 392, 34, 0, TAU); g.fill(); g.strokeStyle = '#8c8e90'; g.lineWidth = 4; g.stroke(); g.fillStyle = '#d8d6ce'; g.fillRect(x - 2, 362, 5, 18); }
+  text(g, 'VOL', 13, 48, 440, '#bbb'); text(g, 'TUNE', 13, 372, 440, '#bbb');
+  // heater panel: 420 x 130 at (420, 340): three sliders
+  g.fillStyle = '#202123'; g.fillRect(420, 340, 420, 130);
+  both((x, lit) => {
+    const ink = lit ? '#7fae8a' : '#d8d6ce';
+    [['AIR', 362], ['HEAT', 402], ['FAN', 442]].forEach(([t, y], i) => {
+      text(x, t, 18, 460, y, ink); if (!lit) { x.fillStyle = '#050505'; x.fillRect(500, y - 4, 310, 8); }
+      if (i === 1) { x.fillStyle = '#3d74c8'; x.fillRect(500, y + 9, 150, 6); x.fillStyle = '#c8432e'; x.fillRect(660, y + 9, 150, 6); }
+      else for (let k = 0; k < 4; k++) text(x, i ? String(k) : ['o', '\u25bd', '\u25b3', '\u224b'][k], 13, 505 + k * 100, y + 13, ink);
+    });
+  });
+  // switch legends, 64 x 62 each at y 450: headlamps, fog lamp, hazard, rear wiper, 4x4, cigar lighter
+  for (let i = 0; i < 6; i++) both((x, lit) => {
+    const cx = i * 64 + 32, cy = 481, ink = lit ? (i === 2 ? '#c2503a' : '#8fbf9a') : (i === 2 ? '#ff7a5c' : '#e6e2d4'); if (!lit) { x.fillStyle = i === 2 ? '#3a120d' : '#111214'; x.fillRect(i * 64, 450, 64, 62); }
+    x.strokeStyle = ink; x.lineWidth = 4; x.beginPath();
+    if (i < 2) { x.arc(cx - 2, cy, 13, -PI / 2, PI / 2); x.closePath(); for (let k = -1; k <= 1; k++) { x.moveTo(cx - 8, cy + k * 10); x.lineTo(cx - 24, cy + k * 10 + (i ? 0 : 5)); } if (i) { x.moveTo(cx - 17, cy - 16); x.lineTo(cx - 13, cy + 16); } }
+    else if (i === 2) { x.moveTo(cx, cy - 19); x.lineTo(cx + 22, cy + 16); x.lineTo(cx - 22, cy + 16); x.closePath(); }
+    else if (i === 3) { x.arc(cx, cy + 12, 25, PI * 1.2, PI * 1.8); x.moveTo(cx, cy + 14); x.lineTo(cx + 14, cy - 14); }
+    else if (i === 4) { x.moveTo(cx - 15, cy - 14); x.lineTo(cx - 15, cy + 14); x.moveTo(cx + 15, cy - 14); x.lineTo(cx + 15, cy + 14); x.moveTo(cx - 15, cy); x.lineTo(cx + 15, cy); x.rect(cx - 21, cy - 19, 12, 9); x.rect(cx + 9, cy - 19, 12, 9); x.rect(cx - 21, cy + 10, 12, 9); x.rect(cx + 9, cy + 10, 12, 9); }
+    else { x.arc(cx, cy, 14, 0, TAU); x.moveTo(cx + 5, cy); x.arc(cx, cy, 5, 0, TAU); }
+    x.stroke();
+  });
+  // horn button badge (840, 340) and gear pattern (968, 340)
+  g.fillStyle = '#161718'; g.fillRect(840, 340, 128, 128); g.strokeStyle = '#b9b6aa'; g.lineWidth = 4; g.beginPath(); g.arc(904, 404, 52, 0, TAU); g.stroke();
+  g.beginPath(); g.moveTo(904, 366); g.lineTo(880, 420); g.lineTo(928, 420); g.closePath(); g.moveTo(904, 392); g.lineTo(904, 438); g.stroke(); text(g, 'KEDR', 18, 904, 450, '#d8d4c4');
+  g.fillStyle = '#1b1b1c'; g.fillRect(968, 340, 56, 72); g.strokeStyle = '#ddd'; g.lineWidth = 2; g.beginPath(); for (const x of [980, 996, 1012]) { g.moveTo(x, 360); g.lineTo(x, 392); } g.moveTo(980, 376); g.lineTo(1012, 376); g.stroke();
+  ['1', '3', '5'].forEach((t, i) => text(g, t, 12, 980 + i * 16, 351, '#eee')); ['2', '4', 'R'].forEach((t, i) => text(g, t, 12, 980 + i * 16, 402, '#eee'));
+  const tex = cv => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  return kedrSheets = [tex(c), tex(e)];
+}
+
+function kedrCabin({ put, add, box, bins, flush, F, M, mk, interior, col, wetOn }) {
+  const K = {
+    vinyl: ['#26231f', .58, 0, 1], vinyl2: ['#191817', .66, 0, 1], paint: [col, .42, .25, 3], worn: ['#6e716c', .45, .6, 3], cloth: ['#3b3a36', .97, 0, 2], cloth2: ['#6a5138', .97, 0, 2], thread: ['#8d7750', .85, 0, 0],
+    leather: ['#241a14', .5, 0, 1], knob: ['#0e0e0f', .38, .05, 0], boot: ['#121111', .55, 0, 1], mat: ['#121212', .93, 0, 1], snow: ['#9aa5b0', .5, 0, 3], mud: ['#2e2014', .62, 0, 3], skin: ['#8a5a44', .66, 0, 3], nail: ['#9a6e62', .4, 0, 0],
+    jacket: ['#3b4230', .95, 0, 2], cuff: ['#23261f', .98, 0, 2], glove: ['#7a5a2c', .8, 0, 1], flask: ['#2f5560', .35, .65, 3], mirror: ['#8b9aa8', .05, 1, 0], liner: ['#6f6b62', .97, 0, 2],
+  };
+  const PRINT = { k: 'print' }, GLASS = { k: 'dial-glass' };
+  const slab = (w, h, d, x, y, z, f, rx = 0, ry = 0, rz = 0) => put(move(new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz), f);
+  // a picture from the printed sheet on a quad that faces the driver
+  const sheet = (px, py, pw, ph) => { const q = new THREE.PlaneGeometry(1, 1), a = q.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, (px + a.getX(i) * pw) / 1024, 1 - (py + (1 - a.getY(i)) * ph) / 512); return q; };
+  const print = (px, py, pw, ph, w, h, x, y, z) => add(PRINT, sheet(px, py, pw, ph).scale(w, h, 1).rotateY(PI).translate(x, y, z), '#ffffff', .5, 0, 0);
+  const screw = (x, y, z) => { put(cyl(.006, .004, 'z', 8).translate(x, y, z), K.worn); slab(.008, .0015, .002, x, y, z - .0028, F.seal, 0, 0, x * 31); };
+  const stitches = (a, b, n, f = K.thread) => { const A = V3(...a), d = V3(...b).sub(A), L = d.length() / n * .55, q = new THREE.Quaternion().setFromUnitVectors(Z, d.clone().normalize()); for (let i = 0; i < n; i++) { const p = A.clone().addScaledVector(d, (i + .5) / n); put(new THREE.BoxGeometry(.0017, .0017, L).applyQuaternion(q).translate(p.x, p.y, p.z), f); } };
+  const pad = (r, len, axis, x, y, z, f) => { const g = new THREE.CapsuleGeometry(r, len, 4, lv ? 9 : 12); if (axis === 'x') g.rotateZ(PI / 2); if (axis === 'z') g.rotateX(PI / 2); return put(g.translate(x, y, z), f); };
+  const lump = (x, y, z, sx, sy, sz, f) => put(new THREE.IcosahedronGeometry(1, 0).scale(sx, sy, sz).rotateY(x * 40 + z * 17).translate(x, y, z), f);
+
+  /* ---- shell: floor, firewall, doors, pillars, headliner ---- */
+  box(1.7, .04, 1.9, 0, .8, -.36, F.carpet, .006); box(1.7, .04, .62, 0, 1.07, -1.6, F.carpet, .006); box(1.7, .3, .03, 0, .94, -1.3, K.paint, .008);
+  box(.34, .2, 1.0, 0, .89, .1, F.carpet, .07); box(1.72, .5, .03, 0, 1.05, .545, K.paint, .006); box(1.6, .02, .25, 0, .84, .42, F.rubber, .004, -.5);
+  for (const s of [1, -1]) {
+    const X = v => s * v;
+    box(.025, .5, .93, X(.853), 1.06, .04, K.paint, .012); box(.02, .36, .84, X(.838), 1.085, .03, K.vinyl, .012);             // door skin and card
+    box(.012, .17, .62, X(.826), 1.08, -.01, K.cloth, .006);
+    for (const y of [1.16, 1.0]) stitches([X(.819), y, -.31], [X(.819), y, .29], 30);
+    box(.025, .025, .9, X(.838), 1.305, .03, K.paint, .008); for (const z of [-.38, -.12, .14, .4]) put(cyl(.006, .008, 'x', 8).translate(X(.824), 1.288, z), K.worn);
+    pad(.032, .3, 'z', X(.805), 1.135, -.07, K.vinyl2); box(.035, .022, .3, X(.82), 1.103, -.07, K.vinyl2, .008); stitches([X(.785), 1.168, -.21], [X(.785), 1.168, .07], 14);   // armrest
+    put(cyl(.03, .012, 'x', 14).translate(X(.822), 1.02, .2), K.worn); put(rodBetween([X(.81), 1.02, .2], [X(.81), .975, .13], .008), F.chrome); put(cyl(.015, .035, 'x', 12).translate(X(.79), .975, .13), K.knob);   // window crank
+    box(.012, .045, .13, X(.824), 1.225, .24, F.black, .006); put(rodBetween([X(.815), 1.225, .19], [X(.812), 1.225, .28], .008), F.chrome);                             // door handle
+    box(.04, .13, .44, X(.815), .93, .08, K.vinyl2, .014); put(torus(.055, .007, 5, 18).rotateY(PI / 2).translate(X(.826), .95, .39), F.satin); for (let i = -2; i <= 2; i++) slab(.004, .004, .085, X(.826), .95 + i * .018, .39, F.black);
+    box(.025, .26, .82, X(.845), 1.17, -.87, K.paint, .012); box(.025, .34, .62, X(.845), 1.21, -1.63, K.paint, .012); box(.24, .18, .55, X(.73), 1.18, -1.3, K.vinyl, .06);
+    // pillar trim, as slim as the pillars were
+    put(rodBetween([X(.875), 1.34, .5], [X(.83), 1.94, .42], .03, 10), K.liner); for (const k of [.12, .5, .88]) put(ball(.006, 8, 6).translate(X(.875 - .045 * k) - s * .031, 1.34 + .6 * k, .5 - .08 * k), F.satin);
+    put(rodBetween([X(.87), 1.33, -.44], [X(.83), 1.96, -.44], .033), K.liner); put(rodBetween([X(.87), 1.33, -1.33], [X(.83), 1.96, -1.33], .033), K.liner);
+    for (const z of [.12, -.85]) put(tube([[X(.8), 1.93, z + .11], [X(.75), 1.875, z + .08], [X(.75), 1.875, z - .08], [X(.8), 1.93, z - .11]], .013, 14), F.black);
+    put(tube([[X(.78), .82, -.5], [X(.8), 1.6, -.52], [X(.72), 1.9, -.52], [X(.4), 1.93, -.52], [0, 1.935, -.52]], .027, 30), F.satin);
+    put(tube([[X(.72), 1.9, -.52], [X(.75), 1.55, -1.1], [X(.78), 1.12, -1.5]], .022, 20), F.satin);
+    // sun visors with binding and a hinge rod
+    box(.54, .03, .19, X(.38), 1.925, .3, K.vinyl, .013, -.12); stitches([X(.13), 1.899, .222], [X(.63), 1.899, .222], 26); put(rodBetween([X(.12), 1.93, .39], [X(.63), 1.93, .39], .006, 8), F.satin);
+  }
+  slab(.07, .002, .05, .37, 1.908, .3, K.thread);   // ticket tucked in the visor strap
+  slab(.022, .006, .2, .34, 1.906, .3, F.black);
+  box(1.66, .015, 2.34, 0, 1.955, -.76, K.liner, .004); for (const z of [-1.5, -.95, .05]) box(1.66, .012, .025, 0, 1.944, z, K.vinyl, .004);
+  for (let i = -3; i <= 3; i++) stitches([i * .2, 1.946, -1.3], [i * .2, 1.946, .2], 24, F.trim);
+  box(.2, .03, .12, 0, 1.94, -.3, F.plastic, .012); box(.13, .006, .07, 0, 1.922, -.3, F.reverse, .002);
+  // mirror, where it always was
+  put(rodBetween([0, 1.93, .4], [0, 1.83, .36], .008), F.satin); put(ball(.013, 10, 8).translate(0, 1.83, .36), F.satin); box(.24, .075, .025, 0, 1.815, .355, F.plastic, .012); box(.222, .06, .004, 0, 1.815, .34, K.mirror, .001);
+
+  /* ---- dashboard ---- */
+  box(1.7, .2, .19, 0, 1.22, .44, K.vinyl2, .045); box(1.7, .036, .24, 0, 1.324, .42, K.vinyl, .017);                          // moulding and stitched top
+  stitches([-.83, 1.343, .318], [.17, 1.343, .318], 46); stitches([.63, 1.343, .318], [.83, 1.343, .318], 9); stitches([-.83, 1.343, .334], [.17, 1.343, .334], 46);
+  for (const x of [-.42, .1]) slab(.003, .002, .2, x, 1.3425, .42, F.seal);
+  for (let i = 0; i < 2; i++) for (let k = 0; k < 9; k++) slab(.008, .002, .05, (i ? .34 : -.5) + k * .024, 1.343, .475, F.seal);   // demister slots
+  box(1.66, .11, .05, 0, 1.075, .42, K.paint, .012);                                                                             // painted steel underneath
+  for (const x of [-.8, -.62, -.2, .2, .64, .8]) screw(x, 1.11, .393); for (const x of [-.8, -.2, .2, .8]) screw(x, 1.045, .393);
+  for (const x of [-.7, -.31, .27, .7]) slab(.05 + .02 * Math.abs(x), .004, .002, x, 1.038 + .05 * Math.abs(x), .3945, K.worn);     // paint rubbed through
+  // instrument binnacle
+  box(.424, .19, .05, .4, 1.385, .356, K.vinyl2, .022); box(.45, .024, .09, .4, 1.494, .352, K.vinyl, .011); for (const d of [-.213, .213]) box(.022, .17, .075, .4 + d, 1.395, .346, K.vinyl, .009);
+  stitches([.19, 1.507, .312], [.61, 1.507, .312], 24);
+  print(0, 0, 800, 340, .4, .17, .4, 1.385, .329);
+  const dials = [[.505, 1.398, .058], [.295, 1.398, .058], [.4, 1.438, .027], [.4, 1.38, .027], [.4, 1.322, .027]];
+  for (const [x, y, r] of dials) {
+    put(torus(r + .002, r > .04 ? .0058 : .0036, 8, r > .04 ? 40 : 22).translate(x, y, .322), F.chrome); put(torus(r + .007, .0035, 5, r > .04 ? 36 : 18).translate(x, y, .327), F.satin);
+    add(GLASS, new THREE.CircleGeometry(r, 24).rotateY(PI).translate(x, y, .3155), '#ffffff', 0, 0, 0);
+  }
+  for (const x of [.58, .557, .243, .22]) put(torus(.0095, .0025, 5, 14).translate(x, 1.457, .327), F.chrome);
+  for (const [x, y] of [[.592, 1.308], [.208, 1.308]]) screw(x, y, .326);
+  // centre stack: radio, switches, heater
+  box(.34, .27, .06, 0, 1.183, .328, K.paint, .014); for (const x of [-.155, .155]) for (const y of [1.065, 1.302]) screw(x, y, .297);
+  box(.25, .07, .012, 0, 1.268, .298, F.chrome, .003); print(0, 340, 420, 110, .24, .063, 0, 1.268, .2905);
+  for (const x of [-.0925, .0925]) { put(cyl(.0125, .016, 'z', 16).translate(x, 1.268, .283), K.knob); slab(.002, .011, .002, x, 1.274, .2745, F.white); }
+  for (let i = 0; i < 6; i++) { const x = .112 - i * .0448; box(.036, .036, .016, x, 1.212, .295, F.black, .005); print(i * 64, 450, 64, 62, .03, .029, x, 1.212, .2862); }
+  box(.29, .098, .008, 0, 1.135, .297, F.black, .003); print(420, 340, 420, 130, .274, .085, 0, 1.135, .2925);
+  [[.362, .3], [.402, .62], [.442, .45]].forEach(([py, f]) => { const x = .137 - (80 + f * 310) / 420 * .274, y = 1.135 + .0425 - (py * 1000 - 340) / 130 * .085; put(rodBetween([x, y, .292], [x, y, .274], .004, 6), F.chrome); box(.016, .011, .009, x, y, .272, F.red, .004); });
+  // vents
+  for (const x of [-.73, -.23, .125, .73]) {
+    const y = x > -.3 && x < .2 ? 1.268 : 1.24, r = x > -.3 && x < .2 ? .038 : .05, z = .338;
+    put(cyl(r, .006, 'z', 24).translate(x, y, z), F.seal); put(torus(r + .004, .008, 8, 28).translate(x, y, z - .008), F.chrome);
+    for (let i = -2; i <= 2; i++) slab(2 * Math.sqrt(1 - i * i / 7) * r * .92, .0045, .016, x, y + i * r * .34, z - .01, F.satin, .45);
+    box(.012, .016, .012, x + r * .15, y, z - .022, K.knob, .003);
+  }
+  // passenger side: grab bar, glovebox with its lid line and lock, maker's plate
+  put(tube([[-.68, 1.305, .345], [-.68, 1.305, .29], [-.3, 1.305, .29], [-.3, 1.305, .345]], .012, 20), K.knob); for (const x of [-.68, -.3]) put(cyl(.022, .012, 'z', 14).translate(x, 1.305, .34), F.chrome);
+  box(.44, .13, .02, -.49, 1.198, .345, K.paint, .008); for (const y of [1.265, 1.131]) slab(.45, .004, .004, -.49, y, .342, F.seal); for (const x of [-.713, -.267]) slab(.004, .135, .004, x, 1.198, .342, F.seal);
+  put(cyl(.018, .014, 'z', 18).translate(-.49, 1.235, .33), F.chrome); slab(.004, .014, .003, -.49, 1.235, .322, F.seal); slab(.1, .028, .003, -.6, 1.165, .333, F.chrome); for (let i = 0; i < 3; i++) slab(.08, .003, .002, -.6, 1.173 - i * .008, .3312, F.seal);
+  for (const x of [-.69, -.29]) screw(x, 1.152, .332);
+  // under the wheel: key, fuse box, hand-throttle knob, loose wires
+  put(cyl(.02, .02, 'z', 16).translate(.22, 1.215, .338), F.chrome); slab(.006, .026, .014, .22, 1.215, .318, F.steel); put(torus(.014, .0025, 4, 14).translate(.22, 1.18, .318), F.chrome);
+  put(cyl(.014, .03, 'z', 12).translate(.62, 1.17, .33), K.knob); box(.1, .07, .03, .7, 1.055, .39, F.black, .006);
+  put(tube([[.68, 1.04, .39], [.6, .97, .42], [.55, 1.02, .48]], .005, 14, false, 4), F.red); put(tube([[.72, 1.04, .39], [.64, .94, .44], [.6, 1.0, .5]], .005, 14, false, 4), F.black);
+  // steering column and stalks
+  put(rodBetween([.4, 1.32, .23], [.4, 1.17, .47], .03, 16), F.satin); put(rodBetween([.4, 1.31, .248], [.4, 1.262, .33], .046, 18), K.vinyl2);
+  for (const s of [1, -1]) { put(rodBetween([.4 + s * .04, 1.3, .265], [.4 + s * .175, 1.32, .24], .0075, 8), F.black); put(rodBetween([.4 + s * .15, 1.316, .2445], [.4 + s * .2, 1.324, .236], .0115, 10), K.knob); put(torus(.0118, .0018, 4, 12).rotateY(PI / 2).translate(.4 + s * .172, 1.3195, .241), F.chrome); }
+
+  /* ---- tunnel: boots, gear plate, cup holders, thermos, handbrake base ---- */
+  const boot = (x, y, z, r) => { let h = 0; for (let i = 0; i < 5; i++) { const q = r * (1 - i * .16); put(torus(q * .72, q * .36, 6, 16).rotateX(PI / 2).translate(x, y + h, z), K.boot); h += q * .3; } put(torus(r * .95, .006, 5, 24).rotateX(PI / 2).translate(x, y - .012, z), F.chrome); for (const a of [0, 1.57, 3.14, 4.71]) put(cyl(.005, .006, 'y', 8).translate(x + Math.cos(a) * r * 1.02, y - .008, z + Math.sin(a) * r * 1.02), F.steel); };
+  boot(.0, .995, .12, .07); boot(-.11, .995, .0, .05); boot(.1, .995, -.05, .045);
+  add(PRINT, sheet(968, 340, 56, 72).rotateX(PI / 2).rotateY(PI).scale(.05, 1, .065).translate(.09, .998, .11), '#ffffff', .4, 0, 0);
+  for (const x of [-.07, .07]) { put(torus(.043, .011, 6, 20).rotateX(PI / 2).translate(x, .995, -.3), F.plastic); put(cyl(.04, .004, 'y', 18).translate(x, .992, -.3), F.seal); }
+  put(cyl(.037, .19, 'y', 20).translate(-.07, 1.085, -.3), K.flask); for (const y of [1.03, 1.14]) put(torus(.0375, .004, 5, 22).rotateX(PI / 2).translate(-.07, y, -.3), F.chrome); put(cyl(.031, .05, 'y', 18, .026).translate(-.07, 1.205, -.3), F.chrome);
+  put(tube([[-.035, 1.15, -.3], [-.012, 1.13, -.3], [-.012, 1.06, -.3], [-.035, 1.045, -.3]], .006, 12), F.black);
+
+  /* ---- pedals, mats, snow and mud carried in on boots ---- */
+  for (const [x, w] of [[.56, .062], [.42, .092], [.27, .056]]) { box(w, .1, .025, x, .93, .41, F.steel, .008, .5); for (let i = 0; i < 4; i++) slab(w * .92, .011, .011, x, .9 + i * .022, .387 + i * .0125, F.rubber, .5); put(rodBetween([x, .93, .43], [x, 1.08, .53], .011), F.satin); }
+  for (const x of [.46, -.46]) { box(.54, .012, .56, x, .826, .13, K.mat, .005); for (let i = 0; i < 11; i++) slab(.46, .006, .016, x, .835, -.1 + i * .045, F.rubber); for (const d of [-.262, .262]) slab(.014, .016, .55, x + d, .838, .13, F.rubber); }
+  let q = 9; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 70; i++) { const x = (i & 1 ? .46 : -.46) + (rnd() - .5) * .42, z = .12 + (rnd() - .5) * .46, r = .006 + rnd() * .018; lump(x, .838, z, r, r * .14, r * (.6 + rnd()), i % 5 < 2 ? K.snow : K.mud); }
+
+  /* ---- seats ---- */
+  for (const x of [.4, -.4]) {
+    box(.4, .12, .4, x, .9, -.14, F.satin, .02); box(.46, .06, .5, x, 1.015, -.12, K.cloth, .028); box(.27, .05, .44, x, 1.062, -.11, K.cloth2, .022);
+    for (const s of [1, -1]) {
+      pad(.052, .4, 'z', x + s * .19, 1.065, -.12, K.cloth); put(tube([[x + s * .19, 1.118, -.33], [x + s * .19, 1.118, .09]], .006, 8, false, 6), K.leather);
+      put(new THREE.CapsuleGeometry(.055, .44, 4, lv ? 9 : 12).rotateX(-.14).translate(x + s * .19, 1.36, -.43), K.cloth);
+      put(rodBetween([x + s * .188, 1.14, -.345], [x + s * .188, 1.57, -.405], .006, 6), K.leather);
+      stitches([x + s * .13, 1.0885, -.32], [x + s * .13, 1.0885, .1], 22); stitches([x + s * .13, 1.12, -.372], [x + s * .13, 1.63, -.444], 26);
+      put(rodBetween([x + s * .07, 1.62, -.5], [x + s * .07, 1.73, -.52], .009, 8), F.chrome);
+    }
+    box(.38, .62, .08, x, 1.37, -.465, K.cloth, .035, -.14); box(.26, .54, .045, x, 1.36, -.42, K.cloth2, .02, -.14);
+    for (let i = 0; i < 4; i++) { slab(.26, .004, .006, x, 1.18 + i * .12, -.3718 - i * .017, K.leather, -.14); stitches([x - .12, 1.19 + i * .12, -.372 - i * .017], [x + .12, 1.19 + i * .12, -.372 - i * .017], 12); }
+    pad(.062, .16, 'x', x, 1.77, -.52, K.cloth); stitches([x - .09, 1.775, -.456], [x + .09, 1.775, -.456], 10);
+    put(tube([[x + .2, 1.66, -.5], [x + .02, 1.36, -.36], [x - .17, 1.09, -.24]], .012, 12, false, 4), ['#4a4c50', .8, 0, 2]); box(.03, .07, .025, x - .19, 1.09, -.22, F.red, .006);
+  }
+  // on the passenger seat: the map and a pair of work gloves
+  add(PRINT, sheet(800, 0, 224, 340).rotateX(PI / 2).rotateY(PI).scale(.2, 1, .29).rotateY(.35).translate(-.37, 1.092, -.09), '#ffffff', .9, 0, 0);
+  for (const [gx, gz, a] of [[-.5, .02, .5], [-.47, .07, -.2]]) {
+    const at = g => g.rotateY(a).translate(gx, 1.11, gz);
+    put(at(new THREE.SphereGeometry(1, 10, 7).scale(.045, .018, .055)), K.glove); put(at(cyl(.032, .045, 'z', 12).scale(1, .5, 1).translate(0, 0, -.065)), K.cuff);
+    for (let i = 0; i < 4; i++) put(at(new THREE.CapsuleGeometry(.0105, .05, 3, 8).rotateX(PI / 2).translate(-.031 + i * .021, 0, .065 - Math.abs(i - 1.5) * .006)), K.glove);
+    put(at(new THREE.CapsuleGeometry(.012, .035, 3, 8).rotateX(PI / 2).rotateY(.8).translate(.05, 0, .012)), K.glove);
+  }
+  // rear bench and what rides behind it
+  box(1.3, .11, .42, 0, 1.04, -1.02, K.cloth, .045); box(1.3, .5, .12, 0, 1.33, -1.28, K.cloth, .05, -.12); box(1.26, .12, .34, 0, .92, -1.02, F.satin, .02);
+  for (const x of [-.42, 0, .42]) { box(.3, .03, .34, x, 1.1, -1.0, K.cloth2, .012); box(.3, .36, .02, x, 1.33, -1.215, K.cloth2, .008, -.12); box(.22, .12, .08, x, 1.64, -1.34, K.cloth, .035); }
+  box(.5, .3, .42, -.45, 1.24, -1.66, F.canvas, .07); box(.42, .22, .36, .35, 1.2, -1.68, F.jerry, .02); put(cyl(.09, .6, 'x', 14).translate(.1, 1.41, -1.7), F.tarp);
+
+  /* ---- static meshes ---- */
+  const [sheetTex, glowTex] = kedrPrint();
+  const pm = mk('cabin-print', THREE.MeshStandardMaterial, { map: sheetTex, emissiveMap: glowTex, emissive: '#ffffff', emissiveIntensity: .1, roughness: .55, vertexColors: true }, 3);
+  const mesh = (g, m, parent = interior, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; parent.add(o); return o; };
+  const inst = (g, m, n) => { const o = new THREE.InstancedMesh(g, m, n); o.receiveShadow = true; o.frustumCulled = false; interior.add(o); return o; };
+  const take = key => { const g = mergeGeometries(bins.get(key)); bins.delete(key); return g; };
+  mesh(take(PRINT), pm);
+  mesh(take(GLASS), new THREE.MeshStandardMaterial({ color: '#8fa0a8', roughness: .12, transparent: true, opacity: .055, depthWrite: false, envMapIntensity: .6 })).renderOrder = 2;
+  flush(interior);
+
+  /* ---- needles and warning lamps ---- */
+  const nm = new THREE.MeshStandardMaterial({ color: '#e2511c', emissive: '#ff5a1c', emissiveIntensity: .25, roughness: .5 });
+  const nshape = poly([[-.028, -.16], [.028, -.16], [.011, .86], [-.011, .86]]);
+  const needles = inst(mergeGeometries([new THREE.ShapeGeometry(nshape).rotateY(PI).translate(0, 0, -.02), new THREE.CircleGeometry(.11, 14).rotateY(PI).translate(0, 0, -.03)].map(g => g.index ? g.toNonIndexed() : g)), nm, 5);
+  const lm = new THREE.MeshBasicMaterial({ color: '#ffffff' }), lampsM = inst(new THREE.CircleGeometry(.0085, 14).rotateY(PI), lm, 4);
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = V3(0, 0, 0), _s = V3(1, 1, 1), _e = new THREE.Euler(), _c = new THREE.Color();
+  const lit = [['#ffb12a', .58], ['#ff6a1c', .557], ['#ff2a1c', .243], ['#3f8dff', .22]];
+  lit.forEach(([, x], i) => { lampsM.setMatrixAt(i, _m.makeTranslation(x, 1.457, .322)); lampsM.setColorAt(i, _c.set('#111')); });
+
+  /* ---- levers: gear, low range, handbrake ---- */
+  put(rodBetween([0, 0, 0], [0, .19, 0], .0095, 10), F.steel); put(cyl(.015, .03, 'y', 12, .02).translate(0, .178, 0), F.chrome); put(ball(.03, 18, 12).scale(1, 1.12, 1).translate(0, .216, 0), K.knob); put(cyl(.019, .004, 'y', 16).translate(0, .249, 0), F.chrome);
+  const levers = inst(take(M.cabin), M.cabin, 3);
+
+  /* ---- steering wheel: leather wrap, stitching, three spokes, horn ---- */
+  const tilt = new THREE.Group(); tilt.position.set(.4, 1.325, .215); tilt.rotation.x = .36; interior.add(tilt); tilt.updateMatrix();
+  const wheel = new THREE.Group(), RW = .185; wheel.userData.axis = V3(0, 0, 1); tilt.add(wheel);
+  put(new THREE.TorusGeometry(RW, .0175, lv ? 12 : 16, lv ? 72 : 96), K.leather);
+  for (let i = 0; i < 90; i++) { const a = i / 90 * TAU; put(new THREE.BoxGeometry(.0022, .0085, .002).rotateZ(a % .14 > .07 ? .45 : -.45).translate(RW - .0172, 0, -.0035).rotateZ(a), K.thread); }   // cross stitch on the inner face
+  for (const a of [.3, PI - .3]) put(new THREE.TorusGeometry(RW, .0198, 10, 12, .34).rotateZ(a - .02), K.leather);
+  put(new THREE.TorusGeometry(RW, .0182, 10, 3, .045).rotateZ(PI / 2 - .022), F.yellow);                                      // centre mark at twelve
+  for (const a of [-.06, PI + .06, -PI / 2]) {
+    const P = r => [Math.cos(a) * r, Math.sin(a) * r, r > .1 ? 0 : -.008];
+    put(move(cbox(.14, .032, .013, .006), Math.cos(a) * .112, Math.sin(a) * .112, -.002, 0, 0, a), F.satin); put(tube([P(.05), P(.11), P(.172)], .0085, 6, false, 8), K.vinyl2);
+    for (const r of [.098, .128]) put(cyl(.0055, .004, 'z', 10).translate(Math.cos(a) * r, Math.sin(a) * r, -.0115), F.chrome);
+  }
+  put(cyl(.064, .038, 'z', 32, .058).translate(0, 0, -.006), K.vinyl2); put(torus(.05, .0035, 6, 32).translate(0, 0, -.028), F.chrome); put(cyl(.046, .012, 'z', 32).translate(0, 0, -.026), K.knob);
+  add(PRINT, sheet(852, 352, 104, 104).scale(.066, .066, 1).rotateY(PI).translate(0, 0, -.0335), '#ffffff', .4, 0, 0);
+  mesh(take(PRINT), pm, wheel);
+  mesh(take(M.cabin), M.cabin, wheel);
+
+  /* ---- hands: built at three o'clock on the rim (+x side), then turned to ten and two ---- */
+  const GA = .55;
+  const hand = () => {
+    const rr = .0185, at = (a, r, y) => [RW + Math.cos(a) * r, y, Math.sin(a) * r];   // a: -90 deg is the driver's side, 0 outside, +90 the far side
+    const limb = (pts, r0, r1, seg) => { const c = new THREE.CatmullRomCurve3(pts.map(p => V3(...p))), n = lv ? 8 : 10, g = new THREE.TubeGeometry(c, seg, 1, n), P = g.attributes.position, o = V3();
+      for (let i = 0; i <= seg; i++) { const t = i / seg, r = lerp(r0, r1, t) * (1 + .09 * Math.max(0, Math.cos(t * PI * 5))); c.getPointAt(t, o); for (let j = 0; j <= n; j++) { const k = i * (n + 1) + j; P.setXYZ(k, o.x + (P.getX(k) - o.x) * r, o.y + (P.getY(k) - o.y) * r, o.z + (P.getZ(k) - o.z) * r); } }
+      put(g, K.skin); const end = c.getPointAt(1); put(ball(r1 * 1.04, 8, 6).translate(end.x, end.y, end.z), K.skin); };
+    for (let i = 0; i < 4; i++) {
+      const y = .027 - i * .0205, r = .0103 - (i === 3 ? .0016 : 0), R0 = rr + r * .85, reach = [2.5, 2.75, 2.65, 2.3][i];
+      limb([at(-1.75, R0 + .006, y * .8 - .004), at(-.75, R0 + .004, y), at(.15, R0 + .001, y), at(1.2, R0, y - .001), at(reach, R0 - .001, y - .003)], r * 1.12, r * .82, 16);
+      put(ball(r * 1.18, 8, 6).translate(...at(-.8, R0 + .002, y)), K.skin);                                                  // knuckle
+    }
+    put(new THREE.SphereGeometry(1, 16, 12).scale(.022, .044, .025).rotateY(.55).translate(...at(-1.45, rr + .017, -.009)), K.skin);
+    put(new THREE.SphereGeometry(1, 12, 10).scale(.018, .026, .019).translate(...at(-2.3, rr + .013, -.02)), K.skin);       // thumb pad
+    limb([at(-2.0, rr + .018, -.025), at(-2.55, rr + .013, .008), at(-2.95, rr + .009, .032), at(-3.3, rr + .008, .048)], .0145, .0095, 12);
+    limb([at(-1.45, rr + .018, -.012), [RW + .006, -.045, -.042], [RW + .012, -.062, -.05]], .027, .025, 8);                // heel of the hand and wrist
+  };
+  const hands = [1, -1].map((s, i) => {
+    hand(); const l = bins.get(M.cabin); bins.delete(M.cabin);
+    let g = mergeGeometries(l).rotateZ(GA); if (s < 0) g = mirrorX(g);
+    return mesh(g, M.cabin, tilt);
+  });
+  const wrist = [1, -1].map(s => { const w = V3(RW + .012, -.062, -.05).applyAxisAngle(Z, GA); w.x *= s; return w; });
+  // forearms: a creased jacket sleeve with a knitted cuff, 0.3 long along +y, stretched from each wrist to its elbow
+  put(cyl(.027, .03, 'y', 14, .03).translate(0, .01, 0), K.cuff); for (let i = 0; i < 3; i++) put(torus(.0285, .0025, 4, 16).rotateX(PI / 2).translate(0, .002 + i * .009, 0), K.cuff);
+  { const pts = []; for (let i = 0; i <= 22; i++) { const t = i / 22; pts.push(new THREE.Vector2(lerp(.036, .062, t) * (1 + (.075 - .05 * t) * Math.sin(t * 34)), .025 + t * .285)); } put(new THREE.LatheGeometry(pts, lv ? 12 : 18), K.jacket); }
+  put(ball(.062, 12, 8).translate(0, .31, 0), K.jacket); put(cyl(.0075, .006, 'z', 10).translate(0, .04, -.037), F.black);
+  const arms = inst(take(M.cabin), M.cabin, 2);
+  const elbow = [V3(.64, 1.16, -.06), V3(.15, 1.16, -.06)];
+
+  const st = { gx: 0, gz: 0, low: 0, hand: 0, kmh: 0, rpm: 900, temp: 0, t: 0 };
+  function update(v, a, dt, dash, night, lampsOn) {
+    const k = r => 1 - Math.exp(-r * dt);
+    wheel.rotation.z = a; st.t += dt;
+    for (let i = 0; i < 2; i++) {
+      const [h, lift] = handTurn(a, i * .5), H = hands[i]; H.rotation.z = h; H.position.set(0, 0, -.028 * lift); H.scale.setScalar(1);
+      _p.copy(wrist[i]).applyAxisAngle(Z, h); _p.z += H.position.z; _p.applyMatrix4(tilt.matrix);
+      const d = V3(0, 0, 0).subVectors(elbow[i], _p), L = d.length(); _q.setFromUnitVectors(Y, d.divideScalar(L)); arms.setMatrixAt(i, _m.compose(_p, _q, _s.set(1, L / .3, 1)));
+    }
+    arms.instanceMatrix.needsUpdate = true;
+    // gear lever in its gate (+x is the driver's left), low range and handbrake
+    const g = v.rev ? 5 : v.gear ?? 0, gate = [[1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1]][clamp(g, 0, 5)], hb = !!(v.hand ?? v.handbrake);
+    st.gx += (gate[0] - st.gx) * k(14); st.gz += (gate[1] - st.gz) * k(10); st.low += ((v.low ? 1 : 0) - st.low) * k(8); st.hand += ((hb ? 1 : 0) - st.hand) * k(14);
+    const lever = (i, x, y, z, rx, rz, sc) => levers.setMatrixAt(i, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, 0, rz)), _s.set(sc, sc, sc)));
+    lever(0, 0, .995, .12, -.42 + st.gz * .2, -st.gx * .2, 1); lever(1, -.11, .995, 0, -.45 + (st.low - .5) * -.5, .08, .7); lever(2, -.01, .98, -.31, 1.3 - st.hand * .42, 0, .92); levers.instanceMatrix.needsUpdate = true;
+    // gauges
+    const kmh = dash.kmh ?? (v.speed || 0) * 3.6, rpm = dash.rpm ?? v.rpm ?? 900;
+    st.kmh += (kmh - st.kmh) * k(9); st.rpm += (rpm - st.rpm) * k(12); st.temp += (1 - st.temp) * k(.012);
+    const wob = Math.sin(st.t * 37) * .004;
+    [[0, st.kmh / 160], [1, st.rpm / 6000 + wob * .4], [2, .72 - Math.min(.3, st.t / 9000)], [3, .08 + .46 * st.temp], [4, clamp(.18 + st.rpm / 8000 + wob, 0, 1)]].forEach(([i, f]) => {
+      const [x, y, r] = dials[i]; needles.setMatrixAt(i, _m.compose(_p.set(x, y, .325), _q.setFromAxisAngle(Z, lerp(-PI * .75, PI * .75, clamp(f, 0, 1.02))), _s.set(r * .92, r * .92, .16)));
+    });
+    needles.instanceMatrix.needsUpdate = true;
+    [!!v.low, !!v.lock, hb, lampsOn ?? night > .5].forEach((on, i) => lampsM.setColorAt(i, on ? _c.set(lit[i][0]) : _c.set(lit[i][0]).multiplyScalar(.035)));
+    lampsM.instanceColor.needsUpdate = true;
+    pm.emissiveIntensity = .1 + .5 * night; nm.emissiveIntensity = .18 + .45 * night;
+  }
+  return { wheel, update };
+}
 
 function makeJeep(spec, level, shared) {
   lv = level;
@@ -323,7 +640,7 @@ function makeJeep(spec, level, shared) {
   /* ---- mirrors, aerial, fuel filler, plates ---- */
   both(s => {
     put(sx(tube([[.9, 1.36, .5], [1.04, 1.41, .52], [1.1, 1.5, .5]], .014, 12), s), F.satin); put(sx(tube([[.9, 1.62, .46], [1.04, 1.6, .5], [1.1, 1.56, .5]], .01, 10), s), F.satin); box(.012, .1, .08, s * .918, 1.36, .5, F.satin, .004);
-    box(.15, .23, .075, s * 1.12, 1.54, .5, F.plastic, .03); box(.122, .19, .008, s * 1.12, 1.545, .458, F.chrome, .003); box(.12, .014, .08, s * 1.12, 1.66, .5, F.satin, .006);
+    box(.15, .23, .075, s * 1.12, 1.54, .5, F.plastic, .03); box(.122, .19, .008, s * 1.12, 1.545, .458, ['#5f6c78', .07, 1, 0], .003); box(.12, .014, .08, s * 1.12, 1.66, .5, F.satin, .006);
   });
   put(cyl(.052, .022, 'x', 18).translate(W + .008, 1.18, -1.62), F.satin); put(cyl(.038, .03, 'x', 8).translate(W + .016, 1.18, -1.62), F.steel); boltRow([W + .02, 1.245, -1.62], [W + .02, 1.115, -1.62], 2, 'x', .007);
   put(cyl(.018, .07, 'y', 8).translate(.86, 1.29, .62), F.satin); put(rodBetween([.86, 1.32, .62], [.9, 2.3, .5], .0045, 5), F.black); put(ball(.012, 8, 6).translate(.9, 2.3, .5), F.black);
@@ -439,7 +756,7 @@ function makeJeep(spec, level, shared) {
   /* ================= cabin ================= */
   target = lv > 1 ? M.solid : M.cabin;
   if (lv > 1) { box(1.7, .04, 1.9, 0, .8, -.36, F.carpet); box(1.7, .2, .22, 0, 1.22, .43, F.dash); for (const x of [.4, -.4]) { box(.48, .14, .5, x, 1.04, -.12, F.seat); box(.44, .66, .12, x, 1.38, -.44, F.seat); } box(1.3, .5, .14, 0, 1.3, -1.28, F.seat); box(1.66, .015, 2.34, 0, 1.955, -.76, F.liner); }
-  else {
+  else if (kind !== 'stock') {
   // floor, tunnel, firewall, door cards, wheel boxes, pillars and roof lining
   box(1.7, .04, 1.9, 0, .8, -.36, F.carpet, .006); box(1.7, .04, .62, 0, 1.07, -1.6, F.carpet, .006); box(1.7, .3, .03, 0, .94, -1.3, F.trim, .008);
   box(.34, .2, 1.0, 0, .89, .1, F.carpet, .07); box(1.72, .5, .03, 0, 1.05, .545, F.trim, .006); box(1.6, .02, .25, 0, .84, .42, F.rubber, .004, -.5);
@@ -495,7 +812,7 @@ function makeJeep(spec, level, shared) {
   flush(body);
   for (const o of [...body.children]) if (o.isMesh && o.material === M.cabin) interior.add(o);
 
-  let dash = () => {}; const steering = new THREE.Group(), hands = new THREE.Group(); steering.userData.axis = V3(0, 0, 1);
+  let dash = () => {}, kit = null; const gauge = {}; let steering = new THREE.Group(); const hands = new THREE.Group(); steering.userData.axis = V3(0, 0, 1);
   if (lv < 2) {
   /* ---- decals: plates and badge lettering on one atlas ---- */
   const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
@@ -517,6 +834,10 @@ function makeJeep(spec, level, shared) {
     flush(body);
   }
 
+  if (kind === 'stock') {
+    target = M.cabin; kit = kedrCabin({ put, add, box, bins, flush, F, M, mk, interior, col, wetOn }); steering = kit.wheel;
+    dash = (on, kmh, gear, rpm) => { gauge.kmh = kmh; gauge.rpm = rpm; };
+  } else {
   /* ---- gauges ---- */
   const [gc, gg] = cv(512, 224), gtex = texOf(gc);
   const gmat = mk('gauges', THREE.MeshStandardMaterial, { map: gtex, emissiveMap: gtex, emissive: '#ffffff', emissiveIntensity: .75, roughness: .35, vertexColors: true }, 3);
@@ -558,6 +879,7 @@ function makeJeep(spec, level, shared) {
   flush(hands);
   put(rodBetween([.4, 1.285, .14], [.4, 1.16, .47], .028), F.satin); put(rodBetween([.4, 1.27, .19], [.56, 1.29, .17], .009, 6), F.black); put(rodBetween([.4, 1.265, .2], [.26, 1.27, .18], .009, 6), F.black);
   flush(interior);
+  }
   target = M.solid;
   }
 
@@ -663,7 +985,7 @@ function makeJeep(spec, level, shared) {
     if (shaft) for (let a = 0; a < 2; a++) { const f = a ? -1 : 1; turning(shaft, a, _a.set(-.07, .65, a ? -.08 : .2), P[2].set(0, DY, f * wb - f * .2), (spinAt[a * 2] + spinAt[a * 2 + 1]) * 1.85); }
     for (const m of [coils, links, shockLo, shockHi, halves, shaft]) if (m) m.instanceMatrix.needsUpdate = true;
   }
-  let phase = 0, last = 0;
+  let phase = 0, last = 0, turn2 = 0, lampsOn;
   function swing(a) { if (!wipers) return; _q.setFromAxisAngle(WN, a); for (let i = 0; i < 2; i++) wipers.setMatrixAt(i, _m.compose(_a.set(i ? -.12 : .62, 1.385, .585), _q, _s.set(1, 1, 1))); wipers.instanceMatrix.needsUpdate = true; }
   const qr = new THREE.Quaternion(), qs = new THREE.Quaternion();
   function pose(v) {
@@ -673,17 +995,23 @@ function makeJeep(spec, level, shared) {
       kw.hub.quaternion.copy(qr.setFromAxisAngle(Z, kw.sg * (comp - .11) * .2)).multiply(qs.setFromAxisAngle(Y, w.st || 0));   // a little negative camber in bump
     }
     suspension();
-    const d = clamp(-((v.wheels[0].st || 0) + (v.wheels[1].st || 0)) * 2, -2.4, 2.4); steering.rotation.z = d; hands.rotation.z = clamp(d, -.6, .6);
-    // wipers run in rain or snow, and finish their stroke to park
     const now = performance.now() / 1000, dt = Math.min(.1, now - last); last = now;
-    if (Math.max(wetOn.value, snowOn.value) > .15 || phase > 0) { phase += dt * 4.2; if (phase >= TAU) phase = Math.max(wetOn.value, snowOn.value) > .15 ? phase - TAU : 0; swing(-1.6 * (.5 - .5 * Math.cos(phase))); }
+    // the wheel turns a full circle each way at full lock
+    const want = -clamp((v.steer || 0) / Math.max(.08, v.lockNow || .6), -1.05, 1.05) * TAU;
+    turn2 += (want - turn2) * (1 - Math.exp(-12 * dt));
+    if (kit) kit.update(v, turn2, dt, gauge, (u.uNight || U.uNight)?.value || 0, lampsOn);
+    else { steering.rotation.z = turn2; hands.rotation.z = handTurn(turn2)[0] * .4; }   // their arms are one piece with the hands, so they swing less
+    // wipers run in rain or snow, and finish their stroke to park
+    if (Math.max(U.uRain?.value || 0, U.uSnowing?.value || 0) > .08 || phase > 0) { phase += dt * 4.2; if (phase >= TAU) phase = Math.max(U.uRain?.value || 0, U.uSnowing?.value || 0) > .08 ? phase - TAU : 0; swing(-1.6 * (.5 - .5 * Math.cos(phase))); }
   }
   // static stance until the first pose
   suspension(); swing(0);
+  kit?.update({}, 0, 1, gauge, 0, false);
+  const lamps = on => { lampsOn = on; };
 
   const head = new THREE.Object3D(); head.position.set(0, 1.04 - com, 2.05); root.add(head);
   const eye = V3(.4, 1.71 - com, -.2);
-  return { root, body, wheels, spec, mats: M, u, head, steering, eye, interior, dash, pose };
+  return { root, body, wheels, spec, mats: M, u, head, steering, eye, interior, dash, pose, lamps };
 }
 
 /* The car as the game uses it: the near model (lighter on LITE) and a far one of a few meshes that shares its mud, snow and wet.

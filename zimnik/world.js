@@ -28,7 +28,7 @@ export const NOW = { hour: 9, sunI: 1, env: 1, exp: 1, fog: .001, stars: 0, gain
 export const U = {
   uFrame: { value: 0 }, uMip: { value: 1 }, uMipB: { value: 0 },   // uniforms shared by every material
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: C('#fff') }, uHor: { value: C('#fff') }, uGlow: { value: C('#fff') }, uGround: { value: C('#fff') }, uSunCol: { value: C('#fff') }, uSunI: { value: 1 },
-  uFog: { value: .001 }, uStars: { value: 0 }, uTime: { value: 0 }, uEnvI: { value: 1 }, uCloud: { value: 0 }, uWind: { value: new THREE.Vector2(1, .3) }, uDrift: { value: new THREE.Vector3() }, uGust: { value: .2 }, uSnowOn: { value: .2 }, uWetOn: { value: 0 }, uRain: { value: 0 }, uNight: { value: 0 }, uAurora: { value: 1 },
+  uFog: { value: .001 }, uStars: { value: 0 }, uTime: { value: 0 }, uEnvI: { value: 1 }, uCloud: { value: 0 }, uWind: { value: new THREE.Vector2(1, .3) }, uDrift: { value: new THREE.Vector3() }, uGust: { value: .2 }, uSnowOn: { value: .2 }, uWetOn: { value: 0 }, uRain: { value: 0 }, uSnowing: { value: 0 }, uNight: { value: 0 }, uAurora: { value: 1 },
   uNoise: { value: null }, uGrit: { value: null }, uSurf: { value: null }, uDetail: { value: null }, uHmap: { value: null }, uSlope: { value: null }, uShade: { value: null },
   uPbr: { value: (() => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; })() }, uPbrK: { value: 0 }, uPbrMean: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector4(.5, .5, .5, .8)) }, uSplat: { value: null },
   uDef: { value: null }, uDefFar: { value: null }, uOrgW: { value: new THREE.Vector2() }, uTar: { value: new THREE.Vector2(1e6, 1) }, uDune: { value: new THREE.Vector2(1e6, 1) }, uWinW: { value: 400 }, uOrg: { value: new THREE.Vector2() }, uWin: { value: 80 }, uDefPx: { value: 1 / 2048 }, uDefF: { value: null }, uOrgF: { value: new THREE.Vector2() }, uWinF: { value: 20 }, uDefPxF: { value: 1 / 2048 },
@@ -155,7 +155,7 @@ export function makeTerrain(cells) {
   float duneAt(vec2 w){ return 1.-smoothstep(uDune.y-34.,uDune.y+34.,abs(w.y-uDune.x+30.*sin(w.x*.021)+14.*sin(w.x*.057))); }
   float rootAt(float lat,float s){ return sin(s*.9+lat*.55+2.*sin(s*.13)); }
   float trailDY(float lat,float s,float d,float mud,float st){ if(d>2.6) return 0.; float a=abs(lat), n=.5+.5*sin(s*.21+3.*sin(s*.053)), f=1.-smoothstep(1.9,2.6,d), r=(a-.80)/.23, m=a/.34, o=(a-1.45)/.24;
-    return f*(-(.045+.13*mud)*(.5+.9*n)*exp(-r*r)+.045*exp(-m*m)+.06*exp(-o*o)+(.012+.03*mud)*sin(s*1.7+lat*1.3)*sin(s*.63)+.075*st*smoothstep(.90,1.,rootAt(lat,s))); }`;
+    return f*(-(.050+.155*mud)*(.5+.9*n)*exp(-r*r)+.045*exp(-m*m)+.06*exp(-o*o)+(.020+.034*mud)*sin(s*1.7+lat*1.3)*sin(s*.63)+.092*st*smoothstep(.90,1.,rootAt(lat,s))); }`;
   const make = far => patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), far ? 'terrainFar' : 'terrain', [
     ['vertexShader', 'common', DEF + /* glsl */`
     ${far ? '' : TRAIL + `uniform highp sampler2D uSurf; uniform sampler2D uSplat,uNoise,uDetail; uniform highp sampler2DArray uPbr; uniform float uPbrK;

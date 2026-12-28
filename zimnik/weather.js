@@ -14,7 +14,7 @@ export class Weather {
     // what lies on the ground answers slowly
     this.lying = clamp(this.lying + dt * (snow * .010 - rain * .012 - (NOW.night < .5 && cloud < .5 ? .0006 : 0)), .05, 1); this.wet = clamp(this.wet + dt * (rain * .022 - .0045 * (1 - rain)), 0, 1); cond.snow = this.lying; cond.wet = this.wet;
     const w = .5 + .5 * Math.sin(this.t * .31) * Math.sin(this.t * .127 + 1) + .25 * Math.sin(this.t * 1.3); this.gust += (clamp(w, 0, 1) * clamp(wind / 9, .12, 1) - this.gust) * Math.min(1, dt * 2); const v = wind * (.65 + .6 * this.gust), a = .6 + .5 * Math.sin(this.t * .021);
-    U.uWind.value.set(Math.cos(a) * v, Math.sin(a) * v); U.uGust.value = this.gust; const d = U.uDrift.value; d.x += U.uWind.value.x * dt; d.z += U.uWind.value.y * dt; d.y += dt; U.uSnowOn.value = this.lying; U.uWetOn.value = this.wet; U.uRain.value = rain; this.snow = snow; this.rain = rain; this.wind = v; this.cloud = cloud;
+    U.uWind.value.set(Math.cos(a) * v, Math.sin(a) * v); U.uGust.value = this.gust; const d = U.uDrift.value; d.x += U.uWind.value.x * dt; d.z += U.uWind.value.y * dt; d.y += dt; U.uSnowOn.value = this.lying; U.uWetOn.value = this.wet; U.uRain.value = rain; U.uSnowing.value = snow; this.snow = snow; this.rain = rain; this.wind = v; this.cloud = cloud;
     this.sky.cloud = cloud; this.sky.fog = fog * (.85 + .3 * this.gust); skyAt(this.hour, this.sky, ctx); stream.light(U.uSun.value); this.envT -= dt;
     if (this.envT < 0 && (Math.abs(this.hour - this.envH) > .22 || Math.abs(cloud - this.envC) > .18)) { this.envH = this.hour; this.envC = cloud; this.envT = 4; bakeEnv(ctx); }
   }

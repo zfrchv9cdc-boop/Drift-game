@@ -37,7 +37,7 @@ export function aiInput(v, dt) {
   const tx = P.x + P.tz * ai.off, tz = P.z - P.tx * ai.off;
   const dx = tx - v.p.x, dz = tz - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz;   // lx > 0 is left
   const delta = Math.atan(2 * (2 * v.s.wb) * lx / (lx * lx + lz * lz));
-  const lock = lerp(.62, .30, clamp(sp / 32, 0, 1)), steer = clamp(delta / lock, -1, 1);
+  const lock = Math.max(.08, v.lockNow || .6), steer = clamp(delta / lock, -1, 1);
   if (v.raceHold) return { steer, throttle: 0, brake: 0, hand: true };
   const err = limitAhead(ai.k) * ai.pace - sp;
   let throttle = 0, brake = 0;

@@ -76,7 +76,7 @@ export class Cine {
         for(int i=0;i<3;i++){ vec3 l=(uCarI[i]*vec4(w,1.)).xyz; if(abs(l.x)<uBox[i].x&&l.y>uBox[i].w&&l.y<uBox[i].y&&abs(l.z)<uBox[i].z){
           if(i==0) for(int k=0;k<4;k++){ vec3 r=l-uWh[k].xyz; if(abs(r.x)<uWr.y&&length(r.yz)<uWr.x){ float c=cos(uWh[k].w), s=sin(uWh[k].w); l=uWh[k].xyz+vec3(r.x,c*r.y+s*r.z,c*r.z-s*r.y); break; } }
           was=(uCarP[i]*vec4(l,1.)).xyz; } }
-        vec4 p=uPrev*vec4(was,1.); vec2 v=p.w>0.?(u-(p.xy/p.w*.5+.5))*uShut:vec2(0.); float len=length(v); v*=min(1.,.045/max(len,1e-5));
+        vec4 p=uPrev*vec4(was,1.); vec2 v=p.w>0.?(u-(p.xy/p.w*.5+.5))*uShut:vec2(0.); float len=length(v); v*=min(1.,.065/max(len,1e-5));
         v+=(u-.5)*uHit*.035*smoothstep(.05,.4,dot(u-.5,u-.5)); len=length(v); float hb=exp(-pow((u.y-uHorizon)*16.,2.))*uHeat*smoothstep(40.,160.,z); vec2 o=hb*vec2(.0011*sin(u.y*420.+uTime*7.)*sin(u.x*36.+uTime*2.3),.0009*sin(u.x*170.+uTime*5.));
         float j=ign(gl_FragCoord.xy)-.5, sum=1.; vec3 c=min(texture2D(tC,u+o).rgb,vec3(24.));
         if(len>.0007) for(int i=0;i<TAPS;i++){ vec2 s=u+o+v*((float(i)+.5+j)/float(TAPS)-.5); float zs=lin(texture2D(tD,s).r), k=zs<z*.8?0.:1.; c+=k*min(texture2D(tC,s).rgb,vec3(24.)); sum+=k; }
@@ -156,6 +156,6 @@ export class Cine {
     if (!FAST) this.draw(this.fin, out); else {
       this.draw(this.fin, this.comp); const [a, b] = this.hist, t = this.taa.uniforms; t.tH.value = a.texture; t.uNew.value = still ? 1 : 0; this.draw(this.taa, b); this.hist = [b, a]; this.show.uniforms.t.value = b.texture; this.draw(this.show, out);
       c.projectionMatrix.elements[8] = real[0]; c.projectionMatrix.elements[9] = real[1]; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); this.vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); }
-    r.shadowMap.autoUpdate = au; this.prev.copy(this.vp);
+    r.shadowMap.autoUpdate = au; this.prev.copy(this.vp); for (let i = 0; i < 3; i++) this.fin.uniforms.uCarP.value[i].copy(this.carWas[i]); for (const w of this.fin.uniforms.uWh.value) w.w = 0;      // drawn twice without a step: nothing moved
   }
 }
