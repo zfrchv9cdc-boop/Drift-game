@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { patch, LITE, U } from './world.js';
+import { patch, LITE, FAST, U } from './world.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z), clamp = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, b, t) => a + (b - a) * t;
 let lv = 0;   // level being built: 0 full, 1 phones and tablets, 2 far cars
@@ -699,7 +699,9 @@ export function buildJeep(spec) {
   const still = { p: V3(), q: new THREE.Quaternion() };
   function pose(v) {
     if (!manual) show(seen > (isFar ? 23 : 25));
-    near.pose(v); if (isFar) far.pose({ ...still, wheels: v.wheels });
+    near.pose(v); if (isFar || FAST) far.pose({ ...still, wheels: v.wheels });
   }
-  return { ...near, pose, lod };
+  // the plain model stands in for the detailed one where only its outline counts: in the shadow map
+  const cast = on => { if (isFar) return; for (const o of own) o.visible = !on; far.root.visible = on; };
+  return { ...near, pose, lod, cast };
 }

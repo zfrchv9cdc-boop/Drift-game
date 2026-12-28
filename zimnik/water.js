@@ -1,7 +1,7 @@
 // Lakes and river: one planar mirror at the common water level. Still water between dark trees, clear over the shallows.
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { U, WATER, HALF, N, CELL, lakesNear, stream, trackX } from './world.js';
+import { U, FAST, WATER, HALF, N, CELL, lakesNear, stream, trackX } from './world.js';
 
 export function makeWater(lite, hidden) {
   const shader = { name: 'Rainwater', uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
@@ -32,6 +32,8 @@ export function makeWater(lite, hidden) {
   const seek = c => { const { x, z } = c.position; if (Math.hypot(x - sx, z - sz) < 25) return; sx = x; sz = z; spots.length = 0; for (const l of lakesNear(x, z, 400)) spots.push([l.x, l.z, l.R * 1.4]); for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) { const X = x + i * 30, Z = z + j * 30; if (stream(X, Z) < 24) spots.push([X, Z, 24]); } };
   const seen = c => { seek(c); fr.setFromProjectionMatrix(vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); return spots.some(([x, z, R]) => { const d = Math.hypot(x - c.position.x, z - c.position.z) - R; sp.center.set(x, WATER, z); sp.radius = R; return d < (lite ? 260 : 420) && fr.intersectsSphere(sp); }); };
   // mirror only what reads in a reflection: sky, mountains, cars and buildings
-  const draw = m.onBeforeRender; m.onBeforeRender = (r, s, c) => { if (c.position.y < WATER + .03 || !seen(c)) return; const was = hidden().map(o => [o, o.visible]); for (const [o] of was) o.visible = false; const gd = m.ground?.geometry.drawRange; if (gd) gd.count = 0; m.light?.(true); const au = r.shadowMap.autoUpdate; draw.call(m, r, s, c); r.shadowMap.autoUpdate = au; if (gd) gd.count = Infinity; m.light?.(false); for (const [o, v] of was) o.visible = v; };
+  const draw = m.onBeforeRender, last = new THREE.Vector3(1e9, 0, 0); let turn = 0; m.onBeforeRender = (r, s, c) => { if (c.position.y < WATER + .03 || !seen(c)) { last.x = 1e9; return; }
+    if (FAST && (turn ^= 1) && last.distanceTo(c.position) < 2) return; last.copy(c.position);      // every second frame: the old mirror picture keeps its own projection, so it stays in place
+    const was = hidden().map(o => [o, o.visible]); for (const [o] of was) o.visible = false; m.ground?.userData.mirror(true); m.light?.(true); const au = r.shadowMap.autoUpdate; draw.call(m, r, s, c); r.shadowMap.autoUpdate = au; m.ground?.userData.mirror(false); m.light?.(false); for (const [o, v] of was) o.visible = v; };
   m.follow = (x, z) => { m.position.set(Math.round(x), WATER, Math.round(z)); m.updateMatrixWorld(); }; m.wake = m.material.uniforms.uWake.value; return m;
 }

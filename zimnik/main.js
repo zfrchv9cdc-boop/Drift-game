@@ -1,6 +1,6 @@
 // Game engine: loading, loop, input, cameras, modes.
 import * as THREE from 'three';
-import { NOW, WATER, tarBand, duneBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, loadSkies, scatter, detail, Stream } from './world.js';
+import { NOW, WATER, tarBand, duneBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
 import { Weather, LABEL } from './weather.js';
 import { SPECS } from './specs.js';
 import { Vehicle, ruts, solids } from './physics.js';
@@ -34,6 +34,7 @@ async function load() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!renderer.capabilities.isWebGL2) throw Error('WebGL 2 is not available');
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  if (FAST) { const sm = renderer.shadowMap, was = sm.render; sm.render = (...a) => { const on = sm.autoUpdate || sm.needsUpdate; if (on) for (const m of models) m.cast?.(true); was.apply(sm, a); if (on) for (const m of models) m.cast?.(false); }; }
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xffffff, .001); camera = new THREE.PerspectiveCamera(60, 1, .12, 6000);
   makeTextures(renderer); const url = f => new URL('./' + f, import.meta.url).href, small = Math.min(innerWidth, innerHeight) < 600;
   const pbrWait = Tex.loadGround(url('tex/ground.ktx2'), renderer, LITE).catch(e => console.warn('Ground textures unavailable', e)), skyWait = loadSkies(url);
@@ -200,10 +201,18 @@ function view(dt, v) {
 }
 
 /* ---------- loop ---------- */
-const draw = () => composer ? composer.render() : cine ? cine.render(null) : renderer.render(scene, camera);
+const draw = () => { terrain.userData.see(camera, vehicles[0].p.y); composer ? composer.render() : cine ? cine.render(null) : renderer.render(scene, camera); };
 let last = 0, slow = 0, fast = 0, avg = 16, skip = 0, settleT = 3; const top = ratio; if (LITE) { ratio = Math.min(ratio, 1.15); }
 // Frame rate comes first, in this order: a little sharpness, then slow effects every other frame, then a steady 30 pictures a second, then more sharpness.
+// Tablets: the picture keeps its size and all its effects; only how many new samples arrive per frame is adjusted. First aim: 60 a second. If that
+// is out of reach, a steady 30 with more samples in each frame, and from there it feels its way up to what the device can hold.
+let cap = 1, calm = 0; function tuneFast(ms) {
+  if ((settleT -= ms / 1000) > 0) return; avg += (Math.min(ms, 120) - avg) * .06; calm += ms / 1000; const to = (s, wait = 1) => { cine.scale = s; resize(); settleT = wait; calm = 0; slow = 0; }, sc = cine.scale;
+  if (avg > (pace === 2 ? 35.8 : 18.9)) { if (++slow < 40) return; if (pace === 1) { if (sc > .56) { cap = Math.min(cap, sc - .01); to(Math.max(.55, sc - .08)); } else { pace = 2; avg = 33; cap = 1; to(.66, 1.5); } } else if (sc > .43) { cap = Math.min(cap, sc - .01); to(Math.max(.42, sc - .08)); avg = 33; } }
+  else { slow = 0; if (calm > (pace === 2 ? 6 : 12) && sc + .08 <= Math.min(cap, 1) + 1e-6) to(sc + .08, 1); }
+}
 function tune(ms) {
+  if (FAST && cine) return tuneFast(ms);
   if ((settleT -= ms / 1000) > 0) return; avg += (Math.min(ms, 120) - avg) * .05; const goal = pace === 2 ? 35.5 : 18.6;
   if (avg > goal) { fast = 0; if (++slow < 45) return; slow = 0; settleT = .6; if (pace === 1 && ratio > 1.001) { ratio = Math.max(1, ratio * .87); resize(); } else if (cine && !cine.half) cine.half = true; else if (pace === 1 && ratio > .84) { ratio = .84; resize(); } else if (pace === 1) { pace = 2; avg = 33; ratio = Math.min(top, 1); resize(); } else if (ratio > .6) { ratio = Math.max(.6, ratio * .86); resize(); } }
   else { slow = 0; if (avg < goal - 1.2 && ratio < top && ++fast > 900) { fast = 0; settleT = 1; if (ratio < 1) { ratio = Math.min(top, ratio * 1.08); resize(); } } }

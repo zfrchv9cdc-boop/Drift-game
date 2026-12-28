@@ -215,9 +215,9 @@ function makeTextures(S, SB) {
   return { fHi: { value: hi[0] }, fHiN: { value: hi[1] }, fCol: { value: lo[0] }, fNrm: { value: lo[1] } };
 }
 // layers 0..3 are the boughs
-const PICK = `uniform sampler2DArray fHi, fHiN, fCol, fNrm;
-vec4 tCol(vec2 u, float l){ return l<3.5?texture(fHi,vec3(u,l)):texture(fCol,vec3(u,l-4.)); }
-vec4 tNrm(vec2 u, float l){ return l<3.5?texture(fHiN,vec3(u,l)):texture(fNrm,vec3(u,l-4.)); }`;
+const PICK = `uniform sampler2DArray fHi, fHiN, fCol, fNrm; uniform float uMipB;
+vec4 tCol(vec2 u, float l){ return l<3.5?texture(fHi,vec3(u,l),uMipB):texture(fCol,vec3(u,l-4.),uMipB); }
+vec4 tNrm(vec2 u, float l){ return l<3.5?texture(fHiN,vec3(u,l),uMipB):texture(fNrm,vec3(u,l-4.),uMipB); }`;
 
 /* ================= geometry ================= */
 // aT: layer, sway (bough bounce and flutter), ambient light reaching it, kind (0 solid, 1 foliage)
@@ -418,7 +418,7 @@ float fIgn(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715
 void fDither(float v){ float h=fIgn(gl_FragCoord.xy); if(v>=0.){ if(h>=v) discard; } else { if(h<-1.-v+1e-4||v<=-.999) discard; } }`;
 const F_MAP = `fDither(vFade);
 vec4 tx=tCol(vU,vT.x); fN=tNrm(vU,vT.x);
-if(${leafy}){ vec2 q=vU*float(vT.x<3.5?textureSize(fHi,0).x:textureSize(fCol,0).x); float lod=max(0.,.5*log2(max(dot(dFdx(q),dFdx(q)),dot(dFdy(q),dFdy(q))))); tx.a*=1.+lod*(vT.x>1.5&&vT.x<3.5?.17:.28); }
+if(${leafy}){ vec2 q=vU*float(vT.x<3.5?textureSize(fHi,0).x:textureSize(fCol,0).x); float lod=max(0.,.5*log2(max(dot(dFdx(q),dFdx(q)),dot(dFdy(q),dFdy(q))))+uMipB); tx.a*=1.+lod*(vT.x>1.5&&vT.x<3.5?.17:.28); }
 diffuseColor=vec4(tx.rgb,${leafy}?tx.a:1.);
 // larches differ: some keep their gold, some are nearly bare
 if(vT.x>1.5&&vT.x<2.5&&tx.r>tx.b*1.55){ if(vI.x<.93&&fIgn(floor(vU*14.)+vI.y)>(vI.x-.82)*9.) discard; diffuseColor.rgb=mix(vec3(dot(tx.rgb,vec3(.33)))*vec3(1.1,.95,.8),tx.rgb,clamp((vI.x-.86)*6.,.25,1.)); }

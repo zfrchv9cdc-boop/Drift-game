@@ -1,8 +1,11 @@
 // World: procedural dunes, sandstone jebels, sky, light and shared shader code.
 import * as THREE from 'three';
-// Phones start on the light preset; the menu can change it.
+// Everything starts on High. Only small phones begin on Low; the menu can change it.
 const saved = (() => { try { return localStorage.getItem('zimnik-quality'); } catch { return null; } })();
-export const LITE = saved ? saved !== 'high' : !!globalThis.matchMedia?.('(pointer: coarse)').matches;
+const touch = !!globalThis.matchMedia?.('(pointer: coarse)').matches || (globalThis.navigator?.maxTouchPoints || 0) > 1;
+export const LITE = saved ? saved !== 'high' : touch && Math.min(globalThis.screen?.width || 999, globalThis.screen?.height || 999) < 600;
+// Tablets draw the same High picture by the thrifty road: fewer pixels and samples in each frame, a different set every frame, gathered over time (see cine.js)
+export const FAST = !LITE && ((() => { try { return localStorage.getItem('zimnik-fast'); } catch { return null; } })() ?? (touch ? '1' : '0')) === '1';
 const POM_LITE = /* glsl */`      if(dist<15.&&uPbrK>0.){ vec3 V=normalize(cameraPosition-vW); float tot=0., D=0.; for(int i=0;i<5;i++){ tot+=W[i]; D+=W[i]*DEEP[i]; } D/=max(tot,.001); D*=1.-smoothstep(9.,15.,dist);
         vec2 ray=-V.xz/max(V.y,.3)*D; float prevD=0., prevT=0.;
         for(int k=0;k<=6;k++){ float t=float(k)/6.; vec2 q=w+ray*(t-.5); float h=0.; for(int i=0;i<5;i++) if(W[i]>.02) h+=W[i]*PT(i,TILE[i],q).a; float diff=t-(1.-h/max(tot,.001));
@@ -22,7 +25,8 @@ const DAY = { sunI: 4.4, zen: '#3f78b8', hor: '#c6d6e2', glow: '#fff4e2', sun: '
 const BLUE = { ...NIGHT, sunI: 1.2, zen: '#22366a', hor: '#6b6f96', glow: '#a8708e', ground: '#424a66', exp: 1.5, env: 2, stars: .15, mist: .7, vig: .44 };
 const DAYLINE = [[0, NIGHT], [5.2, NIGHT], [6.3, BLUE], [7.3, DUSK], [8.6, MORN], [11, DAY], [15.2, DAY], [17, DUSK], [18.4, BLUE], [19.8, NIGHT], [24, NIGHT]].map(([h, k]) => [h, Object.fromEntries(Object.entries(k).map(([a, v]) => [a, typeof v === 'string' && v[0] === '#' ? C(v) : v]))]);
 export const NOW = { hour: 9, sunI: 1, env: 1, exp: 1, fog: .001, stars: 0, gain: 1, mist: 1, bloom: .3, sat: 1, con: 1, vig: .3, lo: [0, 0, 0], hi: [1, 1, 1], zen: C(), hor: C(), glow: C(), sun: C(), ground: C(), tint: C(), night: 0, sky: 'golden', hdr: 1 };
-export const U = {   // uniforms shared by every material
+export const U = {
+  uFrame: { value: 0 }, uMip: { value: 1 }, uMipB: { value: 0 },   // uniforms shared by every material
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: C('#fff') }, uHor: { value: C('#fff') }, uGlow: { value: C('#fff') }, uGround: { value: C('#fff') }, uSunCol: { value: C('#fff') }, uSunI: { value: 1 },
   uFog: { value: .001 }, uStars: { value: 0 }, uTime: { value: 0 }, uEnvI: { value: 1 }, uCloud: { value: 0 }, uWind: { value: new THREE.Vector2(1, .3) }, uDrift: { value: new THREE.Vector3() }, uGust: { value: .2 }, uSnowOn: { value: .2 }, uWetOn: { value: 0 }, uRain: { value: 0 }, uNight: { value: 0 }, uAurora: { value: 1 },
   uNoise: { value: null }, uGrit: { value: null }, uSurf: { value: null }, uDetail: { value: null }, uHmap: { value: null }, uSlope: { value: null }, uShade: { value: null },
@@ -63,14 +67,14 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 // are sharp where the car touches sand and soften with distance, without stair-steps.
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
   .replace('float getShadow(', /* glsl */`
-  float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
+  uniform float uFrame; float ign(vec2 p){ p+=5.588238*uFrame; return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
   float pcss(sampler2D m, vec2 size, vec2 uv, float z, float rad){
     float rot=ign(gl_FragCoord.xy)*6.2832, sum=0., cnt=0.; 
-    for(int i=0;i<${LITE ? 5 : 8};i++){ float r=sqrt((float(i)+.5)/${LITE ? '5' : '8'}.), a=float(i)*2.39996+rot; float d=unpackRGBAToDepth(texture2D(m,uv+r*.012*rad*vec2(cos(a),sin(a)))); if(d<z){sum+=d;cnt+=1.;} }
+    for(int i=0;i<${LITE || FAST ? 5 : 8};i++){ float r=sqrt((float(i)+.5)/${LITE || FAST ? '5' : '8'}.), a=float(i)*2.39996+rot; float d=unpackRGBAToDepth(texture2D(m,uv+r*.012*rad*vec2(cos(a),sin(a)))); if(d<z){sum+=d;cnt+=1.;} }
     if(cnt<.5) return 1.;
     float pen=clamp((z-sum/cnt)*.60*rad,1.6/size.x,.026*rad), s=0.;
-    for(int i=0;i<${LITE ? 12 : 18};i++){ float r=sqrt((float(i)+.5)/${LITE ? '12' : '18'}.), a=float(i)*2.39996+rot; s+=texture2DCompare(m,uv+r*pen*vec2(cos(a),sin(a)),z); }
-    return s/${LITE ? '12' : '18'}.;
+    for(int i=0;i<${FAST ? 9 : LITE ? 12 : 18};i++){ float r=sqrt((float(i)+.5)/${FAST ? '9' : LITE ? '12' : '18'}.), a=float(i)*2.39996+rot; s+=texture2DCompare(m,uv+r*pen*vec2(cos(a),sin(a)),z); }
+    return s/${FAST ? '9' : LITE ? '12' : '18'}.;
   }
   float getShadow(`)
   .replace('#if defined( SHADOWMAP_TYPE_PCF )', '#if defined( SHADOWMAP_TYPE_PCF )\nshadow=pcss(shadowMap,shadowMapSize,shadowCoord.xy,shadowCoord.z,shadowRadius);\n#elif defined( SHADOWMAP_TYPE_OLD )');
@@ -135,7 +139,9 @@ export function makeTerrain(cells) {
   for (let i = 1; i <= half; i++) { if (i > core) s *= g; p += s; ax.push(p); }
   const line = [...ax.slice(1).reverse().map(v => -v), ...ax], n = line.length, pos = new Float32Array(n * n * 3), idx = new Uint32Array((n - 1) * (n - 1) * 6);
   for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) { pos[k++] = line[i]; pos[k++] = 0; pos[k++] = line[j]; }
-  for (let j = 0, k = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i; idx[k++] = a; idx[k++] = a + n; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + n; idx[k++] = a + n + 1; }
+  // cut into blocks: only those in view are drawn
+  const BL = 10, cut = Array.from({ length: BL + 1 }, (_, i) => Math.round(i * (n - 1) / BL)), blocks = []; let k = 0;
+  for (let bj = 0; bj < BL; bj++) for (let bi = 0; bi < BL; bi++) { const k0 = k; for (let j = cut[bj]; j < cut[bj + 1]; j++) for (let i = cut[bi]; i < cut[bi + 1]; i++) { const a = j * n + i; idx[k++] = a; idx[k++] = a + n; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + n; idx[k++] = a + n + 1; } blocks.push({ k0, n: k - k0, x0: line[cut[bi]], x1: line[cut[bi + 1]], z0: line[cut[bj]], z1: line[cut[bj + 1]] }); }
   // each column and row snaps to its own power-of-two lattice, so distant vertices do not swim as the mesh follows the car
   const snap = line.map((v, i) => { const gap = i ? v - line[i - 1] : line[1] - v; return near * 2 ** Math.max(0, Math.floor(Math.log2(Math.min(gap, i < n - 1 ? line[i + 1] - v : gap) / near + 1e-3))); });
   const sp = new Float32Array(n * n * 2); for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++) { sp[k++] = snap[i]; sp[k++] = snap[j]; }
@@ -170,7 +176,7 @@ export function makeTerrain(cells) {
     ['vertexShader', 'begin_vertex', /* glsl */`vec3 transformed=vec3(wxz.x,hAt(wxz),wxz.y); ${far ? `if(max(abs(wxz.x-uGrid.x),abs(wxz.y-uGrid.y))<${A}.) transformed.y-=2.5; vW=transformed; transformed.xz=position.xz;` : `{ float k=inWin(wxz)*(1.-smoothstep(.12,.45,max(aSp.x,aSp.y))); if(k>0.) vec2 uv=(wxz-uOrg)/uWin; float o=.055/uWin; float near=(1.-smoothstep(16.,26.,distance(wxz,uGrid)))*(1.-smoothstep(.2,.5,max(aSp.x,aSp.y))); if(near>0.){ vec2 du=(wxz-uOrg)/uWin; float worn=clamp(texture2D(uDef,du).b*1.6*inWin(wxz),0.,1.); transformed.y+=near*relief(wxz,length(sl0),worn); } transformed.y+=k*.25*(defH(texture2D(uDef,uv+vec2(o,o*.4)))+defH(texture2D(uDef,uv+vec2(-o*.4,o)))+defH(texture2D(uDef,uv-vec2(o,o*.4)))+defH(texture2D(uDef,uv-vec2(-o*.4,o)))); } vW=transformed;`}`, 'replace'],
     ['fragmentShader', 'common', DEF + TRAIL + /* glsl */`
     uniform sampler2D uNoise,uDetail,uDefFar,uGrit; uniform highp sampler2D uSurf; uniform float uDefPx; ${far ? 'uniform vec2 uGrid;' : ''} uniform vec4 uCar[3]; uniform vec3 uCarY; varying vec3 vW;
-    float gAO,gSun,gGlint,gSnow,gWet,gMir; vec3 gN; uniform float uTime,uSunI,uSnowOn,uWetOn,uRain,uWinW; uniform vec2 uOrgW; uniform highp sampler2D uDefF; uniform vec2 uOrgF; uniform float uWinF,uDefPxF;
+    float gAO,gSun,gGlint,gSnow,gWet,gMir; vec3 gN; uniform float uMip,uTime,uSunI,uSnowOn,uWetOn,uRain,uWinW; uniform vec2 uOrgW; uniform highp sampler2D uDefF; uniform vec2 uOrgF; uniform float uWinF,uDefPxF;
     uniform sampler2D uSplat; uniform highp sampler2DArray uPbr; uniform float uPbrK; uniform vec4 uPbrMean[5];
     // snow, mud, ice, trail, forest floor
     const float TILE[5]=float[5](3.4,2.6,7.,3.,2.4), DEEP[5]=float[5](.012,.045,.0,.03,.035), NSTR[5]=float[5](.75,1.1,.35,1.,1.);
@@ -178,6 +184,7 @@ export function makeTerrain(cells) {
       return g0.y*(g0.x*texture2D(uSlope,a).b+g1.x*texture2D(uSlope,vec2(b.x,a.y)).b)+g1.y*(g0.x*texture2D(uSlope,vec2(a.x,b.y)).b+g1.x*texture2D(uSlope,b).b); }
     float dyAt(vec2 w){ vec4 q=texture2D(uSurf,(w+1.)/${SIZE}.); return trailDY(q.x,w.y,q.z,clamp(q.w,0.,1.),q.y)*(1.-.93*tarAt(w.y)); }`, 'after'],
     ['fragmentShader', 'color_fragment', /* glsl */`
+    if(vW.y<${WATER}.-.42&&cameraPosition.y>${WATER}.) discard;      // under deep water: the water draws its own bed
     { vec2 w=vW.xz; float dist=length(vW-cameraPosition); vec3 V=(cameraPosition-vW)/dist; vec2 uvM=(w+1.)/${SIZE}.;
       vec4 base=texture2D(uSlope,uvM); gSun=sunSoft(w);
       vec4 n1=texture2D(uNoise,w*.013), n2=texture2D(uNoise,w*.21), n3=texture2D(uNoise,w*2.3);
@@ -199,16 +206,19 @@ export function makeTerrain(cells) {
       float thaw=clamp(uWetOn*(1.-uSnowOn)*1.5-.3+(n1.r-.5)*1.6,0.,.9)*(1.-W[2]); W[4]=max(W[4],thaw*(1.-W[1]-W[3])); W[0]=max(0.,1.-W[1]-W[2]-W[3]-W[4]);
       // embedded stones, and roots that cross the track
       float stony=sf.y*(1.-W[2]), root=sf.z<2.8?stony*smoothstep(.86,.97,rootAt(sf.x,w.y))*(1.-smoothstep(2.,2.7,sf.z)):0.;
-      vec2 wdx=dFdx(w), wdy=dFdy(w);
+      vec2 dFx=dFdx(w), dFy=dFdy(w), wdx=dFx*uMip, wdy=dFy*uMip;
       #define PT(L,S,P) textureGrad(uPbr,vec3((P)/(S),float(L)),wdx/(S),wdy/(S))
       vec2 pw=w; float pomSh=0.;
-      if(uPbrK>0.&&dist<${LITE ? '12.' : '30.'}&&W[2]<.9){ float D=0.; for(int i=0;i<5;i++) D+=W[i]*DEEP[i]; D*=1.-smoothstep(${LITE ? '7.,12.' : '18.,30.'},dist);
-        #define PH(q) ((W[0]>.03?W[0]*PT(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PT(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PT(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PT(4,TILE[4],q).a:0.)+W[2]*.5)
-        vec2 ray=-V.xz/max(V.y,.2)*D; float a0=0., a1=1., cnt=${LITE ? '6.' : 'floor(mix(24.,10.,clamp(V.y*1.4,0.,1.)))'};
+      float flat0=max(duneAt(w)*(1.-W[1]),tarAt(w.y)*(1.-smoothstep(2.4,2.6,sf.z)));      // no relief to search under tarmac or sand
+      if(uPbrK>0.&&dist<${LITE ? '12.' : '30.'}&&W[2]<.9&&flat0<.99){ float D=0.; for(int i=0;i<5;i++) D+=W[i]*DEEP[i]; D*=1.-smoothstep(${LITE ? '7.,12.' : '18.,30.'},dist);
+        ${FAST ? `float pl=.5*log2(max(length(wdx),1e-7)*max(length(wdy),1e-7))+10.;\n        #define PL(L,S,P) textureLod(uPbr,vec3((P)/(S),float(L)),max(0.,pl-log2(S)))\n        #define PH(q) ((W[0]>.03?W[0]*PL(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PL(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PL(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PL(4,TILE[4],q).a:0.)` : `#define PH(q) ((W[0]>.03?W[0]*PT(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PT(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PT(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PT(4,TILE[4],q).a:0.)`}+W[2]*.5)
+        vec2 ray=-V.xz/max(V.y,.2)*D, px0=dFx, px1=dFy; float pr=length(vec2(dot(ray,px0)/dot(px0,px0),dot(ray,px1)/dot(px1,px1)));      // how many pixels the relief can shift anything: that is all the steps worth taking
+        if(pr>.6){ float a0=0., a1=1., cnt=${LITE ? '6.' : 'floor(mix(' + (FAST ? '15.,7.' : '24.,10.') + ',clamp(V.y*1.4,0.,1.)))'};
+        cnt=min(cnt,ceil(pr*1.3)+2.);
         for(float q=0.;q<=cnt;q++){ float t=q/cnt; if(t>=1.-PH(w+ray*(t-.5))){ a1=t; break; } a0=t; }
-        ${LITE ? '' : 'for(int q=0;q<4;q++){ float t=(a0+a1)*.5; if(t>=1.-PH(w+ray*(t-.5))) a1=t; else a0=t; }'}
+        ${LITE ? '' : 'for(int q=0;q<4;q++){ if((a1-a0)*pr<.2) break; float t=(a0+a1)*.5; if(t>=1.-PH(w+ray*(t-.5))) a1=t; else a0=t; }'}
         pw=w+ray*(a1-.5);
-        ${LITE ? '' : 'if(dist<18.){ float h0=PH(pw); vec2 sr=uSun.xz/max(uSun.y,.2)*D; for(int q=1;q<=6;q++){ float t=float(q)/6.*(1.-h0); pomSh=max(pomSh,smoothstep(.02,.18,PH(pw+sr*t)-h0-t)*(1.-t*.5)); } pomSh*=1.-smoothstep(11.,18.,dist); }'} }
+        ${LITE ? '' : 'if(dist<18.){ float h0=PH(pw); vec2 sr=uSun.xz/max(uSun.y,.2)*D; for(int q=1;q<=' + (FAST ? 4 : 6) + ';q++){ float t=float(q)/' + (FAST ? 4 : 6) + '.*(1.-h0); pomSh=max(pomSh,smoothstep(.02,.18,PH(pw+sr*t)-h0-t)*(1.-t*.5)); } pomSh*=1.-smoothstep(11.,18.,dist); }'} } }
       // height-aware blend of the texture sets; a second, larger scale hides repetition
       vec4 PC[5]; float top=0.; for(int i=0;i<5;i++){ PC[i]=vec4(.5); if(W[i]>.01){ PC[i]=PT(i,TILE[i],pw); PC[i].rgb=mix(PC[i].rgb,PC[i].rgb*PT(i,TILE[i]*5.3,pw+17.).rgb/uPbrMean[i].rgb,.5); top=max(top,PC[i].a*.6+W[i]); } }
       vec3 c=vec3(0.); vec2 ps=vec2(0.); float rough=0., ph=0., bsum=0., B[5]; for(int i=0;i<5;i++){ B[i]=W[i]>.01?max(PC[i].a*.6+W[i]-top+.25,0.):0.; bsum+=B[i]; }
@@ -220,9 +230,9 @@ export function makeTerrain(cells) {
       vec2 du=w/2.6; du.x+=.15*n1.r; vec4 d1=texture2D(uDetail,du); vec2 rn=(d1.rg-.502)*.55*W[0]*smoothstep(.5,.75,n1.b)*(1.-disturbed)*(1.-sp.a)*exp(-dist*.02);
       vec2 gr=(vec2(n3.a,texture2D(uNoise,w*2.3+.31).a)-.5)*(.05+.85*clamp(s.g*6.+disturbed*.5,0.,1.)*(1.-W[2]))*exp(-dist*.05);
       c*=1.-.10*rut*W[0]; c=mix(c,c*vec3(.80,.72,.64),clamp(s.g*3.,0.,.5)*(1.-W[0])*(1.-W[2]));
-      { vec4 pb=textureGrad(uGrit,w/4.,wdx/4.,wdy/4.); float pk=smoothstep(.12,.4,pb.g)*step(.62,pb.b)*smoothstep(.25,.8,stony)*smoothstep(7.,2.2,sf.z)*smoothstep(.42,.6,n2.r*.6+n1.b*.4)*(1.-.75*W[0])*fade; float e=.012; vec2 pg=vec2(textureGrad(uGrit,(w+vec2(e,0.))/4.,wdx/4.,wdy/4.).g-textureGrad(uGrit,(w-vec2(e,0.))/4.,wdx/4.,wdy/4.).g,textureGrad(uGrit,(w+vec2(0.,e))/4.,wdx/4.,wdy/4.).g-textureGrad(uGrit,(w-vec2(0.,e))/4.,wdx/4.,wdy/4.).g);
-        c=mix(c,mix(vec3(.10,.10,.10),vec3(.30,.28,.25),pb.b)*(.75+.5*n3.r)*(.5+.5*pb.g),pk); gr-=pg*1.6*pk; rough=mix(rough,.72-.3*uWetOn,pk);
-        float bark=.6+.8*texture2D(uNoise,vec2(w.x*1.3,w.y*6.)).r; c=mix(c,vec3(.105,.070,.045)*bark,root*(1.-.5*cov)); rough=mix(rough,.8-.35*uWetOn,root); }
+      if(stony>.25&&sf.z<7.&&fade>0.){ vec4 pb=textureGrad(uGrit,w/4.,wdx/4.,wdy/4.); float pk=smoothstep(.12,.4,pb.g)*step(.62,pb.b)*smoothstep(.25,.8,stony)*smoothstep(7.,2.2,sf.z)*smoothstep(.42,.6,n2.r*.6+n1.b*.4)*(1.-.75*W[0])*fade; float e=.012; vec2 pg=vec2(textureGrad(uGrit,(w+vec2(e,0.))/4.,wdx/4.,wdy/4.).g-textureGrad(uGrit,(w-vec2(e,0.))/4.,wdx/4.,wdy/4.).g,textureGrad(uGrit,(w+vec2(0.,e))/4.,wdx/4.,wdy/4.).g-textureGrad(uGrit,(w-vec2(0.,e))/4.,wdx/4.,wdy/4.).g);
+        c=mix(c,mix(vec3(.10,.10,.10),vec3(.30,.28,.25),pb.b)*(.75+.5*n3.r)*(.5+.5*pb.g),pk); gr-=pg*1.6*pk; rough=mix(rough,.72-.3*uWetOn,pk); }
+      if(root>0.){ float bark=.6+.8*texture2D(uNoise,vec2(w.x*1.3,w.y*6.)).r; c=mix(c,vec3(.105,.070,.045)*bark,root*(1.-.5*cov)); rough=mix(rough,.8-.35*uWetOn,root); }
       // brush of needles and bark litter under the trees
       float litter=smoothstep(.74,.86,n3.g)*smoothstep(.2,.6,sp.a+.3*n2.b)*W[0]*exp(-dist*.05); c=mix(c,vec3(.10,.065,.04),litter*.7);
       // water in the mud: puddles fill the low parts and the ruts
@@ -265,7 +275,10 @@ export function makeTerrain(cells) {
       reflectedLight.directDiffuse+=gGlint*uSunCol*uSunI*1.3*gSun; }`, 'after'],
   ]);
   // fog declares the sky uniforms after <common>, so uTime/uSunCol are ready in main()
-  const m = new THREE.Mesh(geo, make(false)); m.frustumCulled = false; m.receiveShadow = true; m.renderOrder = 1; m.userData.step = near;
+  const m = new THREE.Group(), nearMat = make(false), box = new THREE.Box3(), fr = new THREE.Frustum(), vp = new THREE.Matrix4(); m.userData.step = near;
+  for (const b of blocks) { const g = new THREE.BufferGeometry(); for (const k of ['aSp', 'position', 'normal']) g.setAttribute(k, geo.attributes[k]); g.setIndex(geo.index); g.setDrawRange(b.k0, b.n); const o = b.o = new THREE.Mesh(g, nearMat); o.frustumCulled = false; o.receiveShadow = true; o.renderOrder = 1 + 1e-4 * Math.hypot(b.x0 + b.x1, b.z0 + b.z1); m.add(o); }
+  m.userData.see = (c, hy) => { fr.setFromProjectionMatrix(vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); const { x, y } = U.uGrid.value; for (const b of blocks) { box.min.set(x + b.x0 - 2, -4, y + b.z0 - 2); box.max.set(x + b.x1 + 2, 75, y + b.z1 + 2); const d = Math.max(Math.abs(b.x0), Math.abs(b.x1), Math.abs(b.z0), Math.abs(b.z1)); if (d < 40) { box.min.y = hy - 40; box.max.y = hy + 40; } b.o.visible = fr.intersectsBox(box); } };
+  m.userData.mirror = on => { for (const b of blocks) if (on) { b.was = b.o.visible; b.o.visible = false; } else b.o.visible = b.was; };
   // coarse tiles that leapfrog ahead as the car moves, and a ring of far forested ridges behind them
   const g2 = new THREE.PlaneGeometry(TM, TM, 16, 16); g2.rotateX(-Math.PI / 2); g2.translate(TM / 2, 0, TM / 2); g2.boundingBox = new THREE.Box3(new THREE.Vector3(0, -10, 0), new THREE.Vector3(TM, 90, TM)); g2.boundingSphere = g2.boundingBox.getBoundingSphere(new THREE.Sphere());
   const farMat = make(true), tiles = []; for (let i = 0; i < 64; i++) { const t = new THREE.Mesh(g2, farMat); t.receiveShadow = true; t.renderOrder = 1; tiles.push(t); m.add(t); }
