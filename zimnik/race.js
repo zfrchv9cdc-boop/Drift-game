@@ -23,7 +23,7 @@ export function lend(v, steer, hands) {
   const sp = v.speed, yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw); if (v.rev || sp < 2) return steer;
   const n = nearest(v.p.x, v.p.z), o = pt(n.k), c = o.tx * fx + o.tz * fz, dir = c < 0 ? -1 : 1, on = clamp((7 - n.d) / 3, 0, 1) * clamp((Math.abs(c) - .55) / .25, 0, 1) * clamp((sp - 2) / 3, 0, 1); if (on <= 0) return steer;
   const P = pt(n.k + dir * Math.max(2, Math.round((5 + .6 * sp) * Math.abs(o.tz) / STEP))), dx = P.x - v.p.x, dz = P.z - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz, want = clamp(Math.atan(4 * v.s.wb * lx / (lx * lx + lz * lz)) / Math.max(.08, v.lockNow || .6), -1, 1);
-  const against = clamp((Math.abs(steer - want) - .7) / .5, 0, 1), k = on * (hands ? .42 * (1 - against) : .62);
+  const against = clamp((Math.abs(steer - want) - .7) / .5, 0, 1), k = on * (hands ? .16 * (1 - against) * (1 - .6 * Math.min(1, Math.abs(steer))) : .10);
   return steer + (want - steer) * k;
 }
 function recover(v, ai, why) {
