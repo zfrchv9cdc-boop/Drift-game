@@ -62,7 +62,7 @@ export class Vehicle {
     this.we = clamp(this.we + dt * (te - tc) / IE, 40, 790);
     // Four driven wheels. Open-ish differentials send power to whatever spins; the lock ties all four together.
     // the converter multiplies torque while the car is still catching up with the engine: a strong, clean launch
-    const drive = tc * ratio * (1 + (tc > 0 && !this.low ? .75 * clamp(1 - Math.abs(wg) / Math.max(this.we, 1), 0, 1) : 0)), w0 = this.wheels, L = this.lock, tie = (d, k, cap) => clamp(d * k, -cap, cap);
+    const drive = tc * ratio * (1 + (tc > 0 && !this.low ? .40 * clamp(1 - Math.abs(wg) / Math.max(this.we, 1), 0, 1) : 0)), w0 = this.wheels, L = this.lock, tie = (d, k, cap) => clamp(d * k, -cap, cap);
     const c2 = tie((w0[2].om + w0[3].om) - (w0[0].om + w0[1].om), L ? 260 : 45, L ? 9000 : 350 + .15 * Math.abs(drive)), tF = drive * .5 + c2, tR = drive * .5 - c2;
     const eF = tie(w0[0].om - w0[1].om, L ? 330 : 30, L ? 9000 : 60 + .10 * Math.abs(tF)), eR = tie(w0[2].om - w0[3].om, L ? 330 : 45, L ? 9000 : 90 + .22 * Math.abs(tR));
     w0[0].dT = tF / 2 - eF; w0[1].dT = tF / 2 + eF; w0[2].dT = tR / 2 - eR; w0[3].dT = tR / 2 + eR;
