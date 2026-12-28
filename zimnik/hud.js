@@ -30,8 +30,8 @@ const RPM_MIN = 900, RPM_MAX = 7600;
 const ARC_LEN = 276.5;                        // half circle, radius 88
 const SINK_SHOW = .25;                        // the sink gauge appears above this
 const WORD_MS = 2200;                         // how long a flashed weather word stays
-const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock. C camera, H headlights, R reset, M mute, Escape menu.';
-const TOUCH_LINE = 'Turn the wheel to steer. Press low on a pedal for light pressure, slide up for more. Pull the lever for the handbrake. 4L and Lock sit beside the lever.';
+const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock. E and Q change gear, G back to automatic, N neutral. C camera, H headlights, comma and full stop indicators, R reset, M mute, Escape menu.';
+const TOUCH_LINE = 'Turn the wheel to steer. Press low on a pedal for light pressure, slide up for more. Pull the lever for the handbrake. 4L goes in at a crawl, Lock below 20 km/h. The gear gate has R, N and D; plus and minus pick gears by hand.';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
@@ -117,6 +117,15 @@ const TEMPLATE = `
     <button type="button" class="round" data-act="mute" id="mute" aria-label="Mute" aria-pressed="false" title="Mute (M)">${svg(ICON.sound)}</button>
     <button type="button" class="round" data-act="menu" aria-label="Menu" title="Menu (Esc)">${svg(ICON.menu)}</button>
   </div>
+  <div class="sig">
+    <button type="button" class="round" data-act="left" id="left" aria-pressed="false" aria-label="Left indicator" title="Left indicator (,)">${svg('<path d="M11 5 4 12l7 7v-4h9V9h-9z"/>')}</button>
+    <button type="button" class="round" data-act="lights" id="lights" aria-pressed="false" aria-label="Headlights: off, dipped, main beam" title="Headlights (H)">${svg('<path d="M11 6c5 0 8 2.5 8 6s-3 6-8 6c1-4 1-8 0-12z"/><path class="ray" d="M8 8 3 9.5M8 12l-5 1.5M8 16l-5 1.5"/>')}</button>
+    <button type="button" class="round" data-act="hazard" id="hazard" aria-pressed="false" aria-label="Hazard lights" title="Hazard lights (/)">${svg('<path d="M12 4 21 19H3zM12 10l3.5 6h-7z"/>')}</button>
+    <button type="button" class="round" data-act="right" id="right" aria-pressed="false" aria-label="Right indicator" title="Right indicator (.)">${svg('<path d="M13 5l7 7-7 7v-4H4V9h9z"/>')}</button>
+  </div>
+  <div class="gate" id="gate" role="group" aria-label="Gear lever"><i class="slot"></i><i class="slot b"></i><i class="cross"></i><i class="knob" id="knob"></i>
+    ${[['R', 'Reverse'], ['+', 'Gear up (E)'], ['N', 'Neutral (N)'], ['M', 'Manual gears'], ['D', 'Drive (G)'], ['-', 'Gear down (Q)']].map(([k, n]) => k === 'M' ? '<b class="cell" id="man">M</b>' : `<button type="button" class="cell" data-shift="${k}" aria-label="${n}" title="${n}">${k === '-' ? '−' : k}</button>`).join('')}
+  </div>
   <div class="toggles">
     <button type="button" class="round word" data-act="low" id="low" aria-pressed="false" aria-label="Low range, 4L" title="Low range (L)"><span>4L</span></button>
     <button type="button" class="round word" data-act="lock" id="lock" aria-pressed="false" aria-label="Differential lock" title="Differential lock (K)"><span>Lock</span></button>
@@ -184,11 +193,16 @@ export class Hud {
       if (d.assist) return this.pick('assist', d.assist);
       if (d.blur) return this.pick('blur', d.blur);
       if (d.play) return this.play(d.play);
+      if (d.shift) { navigator.vibrate?.(8); this.nudge(d.shift); return this.h.onShift?.(d.shift); }
       switch (d.act) {
         case 'resume': this.hideMenu(); this.h.onResume?.(); break;
         case 'clear': this.clearTrail(); this.h.onClear?.(); break;
         case 'camera': this.h.onCamera?.(); break;
         case 'reset': this.h.onReset?.(); break;
+        case 'left': this.h.onBlink?.(-1); break;
+        case 'right': this.h.onBlink?.(1); break;
+        case 'hazard': this.h.onBlink?.(2); break;
+        case 'lights': this.h.onLights?.(); break;
         case 'low': this.h.onLow?.(); break;
         case 'lock': this.h.onLock?.(); break;
         case 'flow': this.flow = !this.flow; this.updateSelection(); this.h.onFlow?.(this.flow); break;
@@ -288,6 +302,9 @@ export class Hud {
     this.el[key].textContent = value;
   }
 
+  // the lever is pushed forward or pulled back for a moment, then springs to the middle
+  nudge(k) { if (k !== '+' && k !== '-') return; const e = this.el.knob; e.classList.remove('up', 'down'); void e.offsetWidth; e.classList.add(k === '+' ? 'up' : 'down'); clearTimeout(this.nudgeT); this.nudgeT = setTimeout(() => e.classList.remove('up', 'down'), 170); }
+
   // Lit state of a round toggle, changed only on a real change.
   lit(key, on) {
     if (this.cache[key] === on) return;
@@ -300,7 +317,7 @@ export class Hud {
     this.frame++; this.budget = TILE_BUILD;
     this.put('kmh', fmtInt(s.kmh));
     this.put('gear', String(s.gear ?? 1));
-    const pct = Math.round(clamp((s.rpm - RPM_MIN) / (RPM_MAX - RPM_MIN), 0, 1) * 100);
+    const pct = Math.round(clamp((s.rpm - 600) / ((s.red || RPM_MAX) - 600), 0, 1) * 100);
     if (c.rpm !== pct) { c.rpm = pct; this.el.arc.style.strokeDashoffset = (ARC_LEN * (1 - pct / 100)).toFixed(1); }
     const hot = pct > 88;
     if (c.hot !== hot) { c.hot = hot; this.el.arc.classList.toggle('hot', hot); }
@@ -331,8 +348,11 @@ export class Hud {
       if (c.sinkW !== w) { c.sinkW = w; this.el.sinkBar.style.width = w + '%'; }
     }
 
-    this.lit('low', !!s.low);
-    this.lit('lock', !!s.lock);
+    this.lit('low', !!s.low); this.lit('lock', !!s.lock);
+    for (const [k, w] of [['low', !!s.lowWait], ['lock', !!s.lockWait]]) if (c[k + 'W'] !== w) { c[k + 'W'] = w; this.el[k].classList.toggle('wait', w); }   // asked for, not in yet
+    if (c.sel !== s.sel) { c.sel = s.sel; this.el.gate.dataset.sel = s.sel; } this.put('man', s.sel === 'M' ? 'M' + s.gear : 'M');
+    this.lit('left', !!s.blinkOn && (s.blink === -1 || s.blink === 2)); this.lit('right', !!s.blinkOn && (s.blink === 1 || s.blink === 2)); this.lit('hazard', !!s.blinkOn && s.blink === 2);
+    this.lit('lights', s.lamps > 0); if (c.beam !== s.lamps) { c.beam = s.lamps; this.el.lights.classList.toggle('main', s.lamps === 2); }
     this.touch.low = !!s.low; this.touch.lock = !!s.lock;   // mirrored into the touch state
 
     const d = s.drift || { run: 0, total: 0, mult: 1, angle: 0, active: false };

@@ -103,6 +103,23 @@ button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 /* beside the handbrake lever (its left edge is 194 units in from the right, its centre 180 units up) */
 .toggles { position: absolute; right: calc(26px + 194 * var(--u) + env(safe-area-inset-right)); bottom: calc(4px + 180 * var(--u)); display: flex; gap: 10px; pointer-events: auto; }
 
+.toggles .round.wait { animation: wait .5s steps(2, jump-none) infinite; }
+@keyframes wait { from { color: #ffb000; box-shadow: inset 0 0 0 3px #ffb000, inset 0 0 0 4px #5a3a00; } to { color: #e6e9ec; box-shadow: inset 0 0 0 3px #aeb4ba, inset 0 0 0 4px #3a3e42; } }
+/* indicators and headlamps in a row over the steering wheel */
+.sig { position: absolute; left: calc(18px + env(safe-area-inset-left)); bottom: calc(28px + 230 * var(--u) + env(safe-area-inset-bottom)); width: max(200px, calc(230 * var(--u))); display: flex; justify-content: space-between; pointer-events: auto; }
+#left[aria-pressed="true"], #right[aria-pressed="true"] { border-color: #46e57c; color: #46e57c; } #left[aria-pressed="true"] svg, #right[aria-pressed="true"] svg { fill: #46e57c; }
+#hazard[aria-pressed="true"] { border-color: #ff3b2a; color: #ff3b2a; } #lights[aria-pressed="true"] { border-color: #46e57c; color: #46e57c; } #lights.main { border-color: #5aa2ff; color: #5aa2ff; } #lights.main .ray { transform: skewY(16.7deg); transform-origin: 8px 12px; }
+/* the gear gate: R N D on the left, + and - on the right, one lever between them */
+.gate { --c: calc(38px + 8 * var(--u)); position: absolute; right: calc(20px + 226 * var(--u) + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, var(--c)); grid-auto-rows: var(--c); border-radius: 10px; background: linear-gradient(160deg, #3b3f43, #17191b 60%); box-shadow: inset 0 0 0 1.5px #8c9196, inset 0 0 0 3px #101112, 0 5px 12px rgba(0, 0, 0, .45); opacity: .9; pointer-events: auto; }
+.gate .cell { position: relative; z-index: 2; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: #c9ced2; font-size: 16px; font-weight: 800; touch-action: manipulation; transition: color .12s; }
+.gate .slot { position: absolute; left: calc(var(--c) / 2 - 5px); top: calc(var(--c) / 2 - 5px); width: 10px; height: calc(var(--c) * 2 + 10px); border-radius: 5px; background: #050606; box-shadow: inset 0 1px 3px #000, 0 0 0 1px #4a4f54; }
+.gate .slot.b { left: calc(var(--c) * 1.5 - 5px); } .gate .cross { position: absolute; left: calc(var(--c) / 2); top: calc(var(--c) * 1.5 - 5px); width: var(--c); height: 10px; background: #050606; }
+.gate .cell:not(#man) { text-shadow: 0 0 4px #000, 0 0 3px #000; }
+.gate .knob { position: absolute; z-index: 1; left: 0; top: 0; width: var(--c); height: var(--c); transition: transform .13s ease-out; } .gate .knob::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: radial-gradient(circle at 36% 28%, #7d848a, #2a2d30 38%, #0b0c0d 78%); box-shadow: 0 4px 8px rgba(0, 0, 0, .7), inset 0 0 0 1.5px #ff8a2a; }
+.gate[data-sel="N"] .knob { transform: translateY(100%); } .gate[data-sel="D"] .knob { transform: translateY(200%); } .gate[data-sel="M"] .knob { transform: translate(100%, 100%); } .gate[data-sel="M"] .knob.up { transform: translate(100%, 30%); } .gate[data-sel="M"] .knob.down { transform: translate(100%, 170%); }
+.gate[data-sel="R"] [data-shift="R"], .gate[data-sel="N"] [data-shift="N"], .gate[data-sel="D"] [data-shift="D"], .gate[data-sel="M"] #man { color: #ffb35c; }
+@media (max-height: 480px) { .race { left: 236px; top: 10px; } }
+
 /* top right: minimap, tap for the large map */
 .mini { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); width: 132px; height: 132px; padding: 0; border: 1px solid rgba(243, 247, 248, .5); border-radius: 50%; overflow: hidden; background: transparent; pointer-events: auto; }
 .mini canvas { width: 100%; height: 100%; display: block; }
@@ -140,7 +157,7 @@ button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 .credit { margin: 12px 0 0; font-size: 12px; line-height: 1.4; color: var(--snow-dim); }
 
 /* mouse and keyboard: nothing sits at the lower right, so the switches go there */
-@media (hover: hover) and (pointer: fine) { .toggles { right: 18px !important; bottom: 18px !important; } }
+@media (hover: hover) and (pointer: fine) { .toggles { right: 18px !important; bottom: 18px !important; } .gate { right: 18px !important; bottom: 78px !important; } .sig { bottom: 18px !important; } }
 /* touch pads cover the bottom 210 px on a phone held upright: lift the gauge above them */
 @media (pointer: coarse) and (orientation: portrait) and (max-width: 600px) {
   .dash { bottom: 222px; }
@@ -149,6 +166,7 @@ button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
 @media (orientation: portrait) {
   /* the wheel takes the lower left: 4L and Lock stack above the lever instead */
   .toggles { flex-direction: column; right: calc(16px + env(safe-area-inset-right)); bottom: calc(26px + 228 * var(--u) + 10px + env(safe-area-inset-bottom)); }
+  .gate { right: calc(74px + env(safe-area-inset-right)); bottom: calc(26px + 228 * var(--u) + 10px + env(safe-area-inset-bottom)); }
   .menu .top { left: 12px; right: 12px; width: auto; }
   .menu .bottom { left: 12px; right: 12px; width: auto; }
   .cars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }

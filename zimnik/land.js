@@ -24,7 +24,10 @@ export const WATER = 3;                               // every stream and lake s
 const hash = (a, b = 0) => { let t = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) | 0; t = Math.imul(t ^ (t >>> 13), 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
 
 /* ---------- the track: it wanders for ever along z ---------- */
-export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)); };
+// Three characters take turns: open bends, tight switchbacks (radius 12 to 20 m) and hard, broken ground
+export const twist = z => smooth(-.02, .22, noise(z * .0021, 17.7)) * smooth(110, 260, Math.abs(z)) * (1 - .75 * tarAt(z));
+export const hardAt = z => smooth(.10, .26, noise(z * .0047, 140.5)) * smooth(140, 220, Math.abs(z)) * (1 - tarAt(z));
+export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)) + twist(z) * 18 * Math.sin(z * .054 + 3.2 * noise(z * .0045, 33.3)); };
 export const trackDir = z => Math.atan2(trackX(z + 1.5) - trackX(z - 1.5), 3);
 // streams cross the track every 760 m or so
 const streamZ = j => j * 760 + 330 + 240 * hash(j, 5), streamAt = (j, x) => streamZ(j) + 85 * noise(x * .0055, j * 3.17) + 14 * noise(x * .024, j * 1.7);
@@ -32,7 +35,7 @@ export function stream(x, z) { let d = 1e9; const j0 = Math.floor((z - 330) / 76
 // lakes sit in a loose grid and keep clear of the track
 const LG = 470, lakeMemo = new Map();
 function lake(i, j) { const k = i * 100003 + j; let l = lakeMemo.get(k); if (l !== undefined) return l; l = null;
-  if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.25 + 16; if (Math.abs(x - t) < need + 50) x = t + side * need; if (Math.abs(z) > 90) l = { x, z, R, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
+  if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.25 + 16 + 24 * twist(z); if (Math.abs(x - t) < need + 50) x = t + side * need; if (Math.abs(z) > 90) l = { x, z, R, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
   if (lakeMemo.size > 900) lakeMemo.clear(); lakeMemo.set(k, l); return l; }
 export function lakesNear(x, z, R = 700) { const o = []; for (let i = Math.floor((x - R) / LG); i <= Math.floor((x + R) / LG); i++) for (let j = Math.floor((z - R) / LG); j <= Math.floor((z + R) / LG); j++) { const l = lake(i, j); if (l) o.push(l); } return o; }
 
@@ -42,7 +45,7 @@ export const tarAt = z => { const b = tarBand(Math.round((z - 900) / 1500)); ret
 export const duneAt = (x, z) => { const b = duneBand(Math.round((z - 2300) / 3600)); return smooth(b[1] + 34, b[1] - 34, Math.abs(z - b[0] + 30 * Math.sin(x * .021) + 14 * Math.sin(x * .057))); };
 
 /* ---------- height ---------- */
-const hills = (x, z) => 12 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011));
+const hills = (x, z) => 12 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011)) + 34 * fbm(x * .0046 + 40, z * .0046 + 11, 2);
 export const farHeight = (x, z) => { const h = hills(x, z) ; return h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; };
 function base(x, z, lk) {          // rolling moraine that dips to the water at streams and lakes
   let h = hills(x, z); h = h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; h += 1.1 * noise(x * .045, z * .045) + .35 * noise(x * .14, z * .14);
@@ -53,12 +56,12 @@ function base(x, z, lk) {          // rolling moraine that dips to the water at 
 }
 const prof = new Map();
 function trackY(i) {              // graded height of the track every 3 m
-  let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -5; o <= 5; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
-  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 11) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.80 * noise(z * .062, 71) + .48 * noise(z * .155, 23) + .27 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
+  let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -7; o <= 7; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
+  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 15) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.90 * noise(z * .062, 71) + .48 * noise(z * .155, 23) + .27 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
 }
 // How rough the track is here: smooth stretches to breathe, then humps, whoops and banked, twisted ground
 export const roughAt = z => (.28 + .72 * smooth(-.12, .34, noise(z * .0052, 51.3))) * smooth(24, 70, Math.abs(z)) * (1 - .92 * tarAt(z));
-const lean = z => (.115 * noise(z * .031, 8.2) + .055 * noise(z * .083, 61)) * roughAt(z);      // sideways tilt, metres per metre
+const lean = z => (.115 * noise(z * .031, 8.2) + .055 * noise(z * .083, 61)) * roughAt(z) + hardAt(z) * .105 * Math.sin(z * .72 + 2 * noise(z * .05, 9));      // sideways tilt, metres per metre
 /* ---------- places beside the track ---------- */
 const KINDS = ['wreck', 'cabin', 'camp', 'tower', 'village', 'chapel', 'sawmill', 'wreck', 'cabin'], RAD = { cabin: 15, village: 50, sawmill: 27, jetty: 13, tower: 13, camp: 19, wreck: 9, chapel: 16 }, siteMemo = new Map();
 export function siteAt(k) { let s = siteMemo.get(k); if (s) return s;
@@ -89,9 +92,9 @@ export function makeTile(tx, tz) {
     h[o] = y; kd[o] = ice ? 2 : 0; const ta = tarAt(z), du = duneAt(x, z), dry = (1 - du) * (1 - ta * smooth(4.6, 3.2, d));
     const on = smooth(3.4, 1.6, d), low = smooth(9.5, 5.2, y) * smooth(WATER, WATER + .3, y), wet = ice ? 0 : 1, shore = smooth(WATER + .75, WATER + .15, y) * smooth(-.35, .1, noise(x * .03, z * .03));
     sf[o * 4] = d < 60 ? L[o] : 60; sf[o * 4 + 2] = d; sf[o * 4 + 3] = wet * Math.max(on * smooth(-.12, .14, noise(z * .021, 5.3) + .5 * (low - .4)), shore * .9, .8 * smooth(.42, .56, noise(x * .012 + 30, z * .012)) * low) * dry;
-    sf[o * 4 + 1] = clamp(smooth(.16, .42, noise(x * .017 + 60, z * .017)) + .7 * smooth(.2, .5, noise(z * .033, 21)) * smooth(6, 2, d), 0, 1) * wet * dry;
+    sf[o * 4 + 1] = clamp(smooth(.16, .42, noise(x * .017 + 60, z * .017)) + .7 * smooth(.2, .5, noise(z * .033, 21)) * smooth(6, 2, d) + .8 * hardAt(z) * smooth(5, 2.4, d), 0, 1) * wet * dry;
     // trees crowd the track in narrow places and stand back in others
-    const gap = 3.7 + 7 * smooth(-.1, .4, noise(z * .011, 33)) + 1.6 * ta; let t = smooth(-.34, .0, fbm(x * .0052 + 20, z * .0052, 3)) * (.55 + .45 * smooth(-.3, .3, noise(x * .03, z * .03 + 9))); t = Math.max(t, .85 * smooth(26, 8, d)) * smooth(gap, gap + 1.6, d) * smooth(WATER + .5, WATER + .95, y);
+    const gap = lerp(3.7 + 7 * smooth(-.1, .4, noise(z * .011, 33)), 3.7, Math.max(.9 * twist(z), smooth(.05, .3, noise(z * .0063, 77.7)))) + 1.6 * ta; let t = smooth(-.34, .0, fbm(x * .0052 + 20, z * .0052, 3)) * (.55 + .45 * smooth(-.3, .3, noise(x * .03, z * .03 + 9))); t = Math.max(t, .85 * smooth(26, 8, d)) * smooth(gap, gap + 1.6, d) * smooth(WATER + .5, WATER + .95, y);
     for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 1.5) t *= smooth(s.r * .95, s.r * 1.4, e); } t *= smooth(12, 26, Math.hypot(x - trackX(0), z)) * (1 - smooth(.15, .6, du)); tr[o] = t * 255;
   }
   return { tx, tz, h, sf, tr, kd };

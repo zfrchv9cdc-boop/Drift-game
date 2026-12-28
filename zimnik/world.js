@@ -26,7 +26,7 @@ const BLUE = { ...NIGHT, sunI: 1.2, zen: '#22366a', hor: '#6b6f96', glow: '#a870
 const DAYLINE = [[0, NIGHT], [5.2, NIGHT], [6.3, BLUE], [7.3, DUSK], [8.6, MORN], [11, DAY], [15.2, DAY], [17, DUSK], [18.4, BLUE], [19.8, NIGHT], [24, NIGHT]].map(([h, k]) => [h, Object.fromEntries(Object.entries(k).map(([a, v]) => [a, typeof v === 'string' && v[0] === '#' ? C(v) : v]))]);
 export const NOW = { hour: 9, sunI: 1, env: 1, exp: 1, fog: .001, stars: 0, gain: 1, mist: 1, bloom: .3, sat: 1, con: 1, vig: .3, lo: [0, 0, 0], hi: [1, 1, 1], zen: C(), hor: C(), glow: C(), sun: C(), ground: C(), tint: C(), night: 0, sky: 'golden', hdr: 1 };
 export const U = {
-  uFrame: { value: 0 }, uMip: { value: 1 }, uMipB: { value: 0 },   // uniforms shared by every material
+  uFrame: { value: 0 }, uGlowC: { value: new THREE.Vector4() }, uMip: { value: 1 }, uMipB: { value: 0 },   // uniforms shared by every material
   uSun: { value: new THREE.Vector3(0, 1, 0) }, uZen: { value: C('#fff') }, uHor: { value: C('#fff') }, uGlow: { value: C('#fff') }, uGround: { value: C('#fff') }, uSunCol: { value: C('#fff') }, uSunI: { value: 1 },
   uFog: { value: .001 }, uStars: { value: 0 }, uTime: { value: 0 }, uEnvI: { value: 1 }, uCloud: { value: 0 }, uWind: { value: new THREE.Vector2(1, .3) }, uDrift: { value: new THREE.Vector3() }, uGust: { value: .2 }, uSnowOn: { value: .2 }, uWetOn: { value: 0 }, uRain: { value: 0 }, uSnowing: { value: 0 }, uNight: { value: 0 }, uAurora: { value: 1 },
   uNoise: { value: null }, uGrit: { value: null }, uSurf: { value: null }, uDetail: { value: null }, uHmap: { value: null }, uSlope: { value: null }, uShade: { value: null },
@@ -65,6 +65,15 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 #endif`;
 // Sun shadows: percentage-closer soft shadows. Blocker search sets the blur, so edges
 // are sharp where the car touches sand and soften with distance, without stair-steps.
+// Headlamps: dipped beam with a sharp cut-off that rises to the kerb side, or main beam. The lamp's penumbra slides from one to the other
+{ const c = THREE.ShaderChunk.lights_pars_begin, i = c.indexOf('void getSpotLightInfo('), j = c.indexOf('#endif', i); THREE.ShaderChunk.lights_pars_begin = c.slice(0, i) + `void getSpotLightInfo( const in SpotLight spotLight, const in vec3 geometryPosition, out IncidentLight light ){
+    vec3 l=spotLight.position-geometryPosition; float d=length(l); light.direction=l/d; vec3 ax=-spotLight.direction, ray=-light.direction; float f=dot(ray,ax); light.color=vec3(0.); light.visible=false;
+    if(f>.35&&d<spotLight.distance){ vec3 r=normalize(cross(ax,viewMatrix[1].xyz)), q=cross(r,ax); float h=dot(ray,r)/f, v=dot(ray,q)/f, hi=clamp((spotLight.penumbraCos-spotLight.coneCos)/(1.-spotLight.coneCos),0.,1.);
+      float cut=.26*clamp(h,0.,.16)-.012, under=1.-smoothstep(cut-.010,cut+.012,v), dn=max(cut-v,0.), ribs=.93+.07*sin(h*58.)*sin(h*23.+1.);
+      float low=under*(exp(-h*h*9.)*(.62*exp(-dn*13.)+.115*exp(-dn*2.2))+.55*exp(-(h-.05)*(h-.05)*60.-dn*34.))+.012*exp(-h*h*5.-v*v*7.);
+      float high=1.4*exp(-h*h*46.-(v+.002)*(v+.002)*420.)+.20*exp(-h*h*9.-v*v*60.)+.5*low;
+      float I=mix(low,high,hi)*ribs*smoothstep(.35,.6,f); light.color=spotLight.color*I*getDistanceAttenuation(d,spotLight.distance,2.); light.visible=I>1e-4; } }
+` + c.slice(j); }
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment
   .replace('float getShadow(', /* glsl */`
   uniform float uFrame; float ign(vec2 p){ p+=5.588238*uFrame; return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
@@ -175,7 +184,7 @@ export function makeTerrain(cells) {
     ['vertexShader', 'beginnormal_vertex', /* glsl */`${far ? 'vec2 wxz=(modelMatrix*vec4(position,1.)).xz;' : 'vec2 wxz=floor((position.xz+uGrid)/aSp+.5)*aSp;'} vec2 sl0=texture2D(uSlope,(wxz+1.)/${SIZE}.).xy; vec3 objectNormal=normalize(vec3(-sl0.x,1.,-sl0.y));`, 'replace'],
     ['vertexShader', 'begin_vertex', /* glsl */`vec3 transformed=vec3(wxz.x,hAt(wxz),wxz.y); ${far ? `if(max(abs(wxz.x-uGrid.x),abs(wxz.y-uGrid.y))<${A}.) transformed.y-=2.5; vW=transformed; transformed.xz=position.xz;` : `{ float k=inWin(wxz)*(1.-smoothstep(.12,.45,max(aSp.x,aSp.y))); if(k>0.) vec2 uv=(wxz-uOrg)/uWin; float o=.055/uWin; float near=(1.-smoothstep(16.,26.,distance(wxz,uGrid)))*(1.-smoothstep(.2,.5,max(aSp.x,aSp.y))); if(near>0.){ vec2 du=(wxz-uOrg)/uWin; float worn=clamp(texture2D(uDef,du).b*1.6*inWin(wxz),0.,1.); transformed.y+=near*relief(wxz,length(sl0),worn); } transformed.y+=k*.25*(defH(texture2D(uDef,uv+vec2(o,o*.4)))+defH(texture2D(uDef,uv+vec2(-o*.4,o)))+defH(texture2D(uDef,uv-vec2(o,o*.4)))+defH(texture2D(uDef,uv-vec2(-o*.4,o)))); } vW=transformed;`}`, 'replace'],
     ['fragmentShader', 'common', DEF + TRAIL + /* glsl */`
-    uniform sampler2D uNoise,uDetail,uDefFar,uGrit; uniform highp sampler2D uSurf; uniform float uDefPx; ${far ? 'uniform vec2 uGrid;' : ''} uniform vec4 uCar[3]; uniform vec3 uCarY; varying vec3 vW;
+    uniform sampler2D uNoise,uDetail,uDefFar,uGrit; uniform highp sampler2D uSurf; uniform float uDefPx; ${far ? 'uniform vec2 uGrid;' : ''} uniform vec4 uCar[3]; uniform vec3 uCarY; uniform vec4 uGlowC; varying vec3 vW;
     float gAO,gSun,gGlint,gSnow,gWet,gMir; vec3 gN; uniform float uMip,uTime,uSunI,uSnowOn,uWetOn,uRain,uWinW; uniform vec2 uOrgW; uniform highp sampler2D uDefF; uniform vec2 uOrgF; uniform float uWinF,uDefPxF;
     uniform sampler2D uSplat; uniform highp sampler2DArray uPbr; uniform float uPbrK; uniform vec4 uPbrMean[5];
     // snow, mud, ice, trail, forest floor
@@ -272,7 +281,10 @@ export function makeTerrain(cells) {
       reflectedLight.directDiffuse*=mix(1.,gAO,.5); reflectedLight.indirectDiffuse*=gAO; reflectedLight.indirectSpecular*=mix(gAO*.5,1.,gWet);
       // light travels through snow: soft wrap past the shadow edge, blue glow in ruts and shade
       float nl=dot(gN,uSun), wrap=max(0.,(nl+.45)/1.45)-max(nl,0.); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.55,.75,1.)*uSunCol*uSunI*gSnow*(wrap*.30*mix(.35,1.,gSun)+.035*(1.-gSun));
-      reflectedLight.directDiffuse+=gGlint*uSunCol*uSunI*1.3*gSun; }`, 'after'],
+      reflectedLight.directDiffuse+=gGlint*uSunCol*uSunI*1.3*gSun;
+      // the player's tail lamps, reversing lamps and indicators colour the snow around them
+      vec2 cq=vW.xz-uCar[0].xy; if(dot(cq,cq)<64.&&dot(uGlowC,uGlowC)>0.){ vec2 cl=vec2(cq.x*uCar[0].w-cq.y*uCar[0].z,dot(cq,uCar[0].zw)); vec2 L0=cl-vec2(.8,-2.3), R0=cl-vec2(-.8,-2.3), L1=cl-vec2(.8,2.25), R1=cl-vec2(-.8,2.25); vec4 g=vec4(dot(L0,L0),dot(R0,R0),dot(L1,L1),dot(R1,R1)); g=1./((1.+1.6*g)*(1.+1.6*g)); g.xy*=smoothstep(-1.7,-2.3,cl.y); g.zw*=smoothstep(1.7,2.2,cl.y);
+        reflectedLight.directDiffuse+=diffuseColor.rgb*((vec3(1.,.05,.02)*uGlowC.x+vec3(1.,.95,.85)*uGlowC.w)*(g.x+g.y)+vec3(1.,.38,.02)*(uGlowC.y*(g.x+g.z)+uGlowC.z*(g.y+g.w))); } }`, 'after'],
   ]);
   // fog declares the sky uniforms after <common>, so uTime/uSunCol are ready in main()
   const m = new THREE.Group(), nearMat = make(false), box = new THREE.Box3(), fr = new THREE.Frustum(), vp = new THREE.Matrix4(); m.userData.step = near;

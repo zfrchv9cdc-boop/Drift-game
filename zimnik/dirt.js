@@ -22,7 +22,7 @@ export class Dirt {
   // a flying bit in world space: does it meet the body? returns true when it stuck
   meet(car, x, y, z, vx, vz, size, seed) {
     const s = car.s, v = this.v.set(x - car.p.x, y - car.p.y, z - car.p.z); if (v.lengthSq() > 7.5) return false; v.applyQuaternion(this.q); const h = v.y + s.com, ax = Math.abs(v.x), L = s.len / 2; if (ax > 1.0 || h < .42 || h > 1.95 || Math.abs(v.z) > L + .12) return false;
-    const face = h > 1.86 || v.z > .75 && h > 1.12 ? 'top' : v.z > L - .22 ? 'front' : v.z < -L + .22 ? 'rear' : ax > .74 ? (v.x > 0 ? 'left' : 'right') : null; if (!face || Math.random() < .35) return false;
+    const face = h > 1.86 || v.z > .75 && h > 1.12 ? 'top' : v.z > L - .22 ? 'front' : v.z < -L + .22 ? 'rear' : ax > .74 ? (v.x > 0 ? 'left' : 'right') : null; if (!face) return false; if (Math.random() < .35) return face;
     if (seed >= 3) return true; const r = Math.min(.17, .025 + size * 4.2); if (seed >= 2) { this.wash(h, .10); return true; }
     this.mark(face, face === 'left' || face === 'right' ? v.z : v.x, face === 'top' ? v.z : h, r, seed >= 1 ? 1 : 0, .55 + Math.random() * .4); return true;
   }

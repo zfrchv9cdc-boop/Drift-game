@@ -92,6 +92,8 @@ export class Sound {
     if (noisy) { const s = c.createBufferSource(), f = c.createBiquadFilter(); s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = noisy; s.connect(f).connect(v); s.start(t, Math.random(), dur); }
     if (freq) { const o = c.createOscillator(); o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(end, t + dur); o.connect(v); o.start(t); o.stop(t + dur); }
   }
+  tick(hi) { if (this.ctx) this.burst(hi ? 1500 : 1050, hi ? 900 : 700, .022, this.isIn ? .13 : .06, 4200); }
+  clunk() { if (this.ctx) { this.burst(105, 48, .13, .30, 1100); this.burst(260, 120, .05, .12, 2600); } }
   thump(k) { this.burst(95, 38, .28, .35 + .4 * k, 500 + 500 * k); }
   hit(speed) { if (!this.ctx || this.ctx.currentTime - this.last < .15) return; this.last = this.ctx.currentTime; const k = clamp(speed / 14, .1, 1); this.burst(140, 45, .3, .8 * k, 2600); this.burst(0, 0, .5, .35 * k, 900); }
   beep(high) { if (this.ctx) this.burst(high ? 880 : 440, high ? 878 : 439, high ? .5 : .18, .22); }

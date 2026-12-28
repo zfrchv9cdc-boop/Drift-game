@@ -31,7 +31,7 @@ function rainDrops() {   // tex/drops-n.png: normal xy of drops and trickles; th
 const EDITS = [
   ['vertexShader', 'common', 'attribute vec4 aP; varying vec3 vO,vWN,vON; varying vec4 vP;', 'after'],
   ['vertexShader', 'project_vertex', 'vO=position; vON=objectNormal; vP=aP; vWN=transformedNormal*mat3(viewMatrix);', 'after'],
-  ['fragmentShader', 'common', `varying vec3 vO,vWN,vON; varying vec4 vP; uniform sampler2D uJN,jDropMap,jSplat; uniform mat3 normalMatrix; uniform float uDirt,uSnow,uWet,uLit,uMode,uPaint,jRain,jDropHas,jTime; float gM,gS,gChip,gT,gD; vec3 gDn;
+  ['fragmentShader', 'common', `varying vec3 vO,vWN,vON; varying vec4 vP; uniform sampler2D uJN,jDropMap,jSplat; uniform mat3 normalMatrix; uniform vec4 uLamp; uniform float uRev,uDirt,uSnow,uWet,uLit,uMode,uPaint,jRain,jDropHas,jTime; float gM,gS,gChip,gT,gD; vec3 gDn;
     vec3 jBump(vec3 n,float h){ vec3 a=dFdx(-vViewPosition), b=dFdy(-vViewPosition), R1=cross(b,n), R2=cross(n,a); float det=dot(a,R1); return normalize(abs(det)*n-sign(det)*(dFdx(h)*R1+dFdy(h)*R2)); }`, 'after'],
   ['fragmentShader', 'color_fragment', /* glsl */`
     float n1=texture2D(uJN,vO.zy*.62+vO.x*.37).r, n2=texture2D(uJN,vO.zx*2.3+vO.y*1.7).g, grain=texture2D(uJN,vO.zy*5.+vO.x*4.3).b, streak=texture2D(uJN,vec2(vO.z*.22+n1*.05,vO.y*2.6+vO.x*1.9)).g;
@@ -71,7 +71,7 @@ const EDITS = [
   ['fragmentShader', 'metalnessmap_fragment', 'metalnessFactor=(uPaint>.5?metalness:(uMode==4.?0.:vP.z))*(1.-gM)*(1.-gS); metalnessFactor=mix(metalnessFactor,.6,gChip*(1.-gM));', 'after'],
   ['fragmentShader', 'normal_fragment_maps', `{ float h=gM*(texture2D(uJN,vO.zy*3.1+vO.x*2.).r*.012+.004)+gS*(.012+texture2D(uJN,vO.xz*2.2).r*.016);
       if(uPaint<.5&&vP.w>.5&&vP.w<2.5) h+=texture2D(uJN,vO.zy*9.+vO.x*7.).b*.0006; normal=normalize(jBump(normal,h)+gDn*.6); }`, 'after'],
-  ['fragmentShader', 'emissivemap_fragment', '#ifdef USE_COLOR\nif(uPaint<.5) totalEmissiveRadiance+=vColor.rgb*(vP.w<0.?-vP.w:0.)*(1.-gM*.85)*(1.-gS);\n#endif', 'after'],
+  ['fragmentShader', 'emissivemap_fragment', '#ifdef USE_COLOR\nif(uPaint<.5) { float e=max(-vP.w,0.); vec3 ec=vColor.rgb; if(e>1.) e=.03+uLamp.x*3.4; else if(e>.4) e=.05+.5*min(uLamp.x,1.)+uLamp.y*2.6; else if(e>.3) e=.03+(vO.x>0.?max(uLamp.z,0.):max(uLamp.w,0.))*4.2; else if(e>.1) e=.02+uRev*3.; totalEmissiveRadiance+=ec*e*(1.-gM*.85)*(1.-gS); }\n#endif', 'after'],
   ['fragmentShader', 'lights_physical_fragment', '#ifdef USE_CLEARCOAT\nmaterial.clearcoat*=(1.-gM)*(1.-gS)*(1.-gChip);\n#endif', 'after'],
   ['fragmentShader', 'clearcoat_normal_fragment_maps', '#ifdef USE_CLEARCOAT\nclearcoatNormal=jBump(clearcoatNormal,texture2D(uJN,vO.zy*2.6+vO.x*2.2).b*.00045+gM*.004+gS*.012);\nclearcoatNormal=normalize(clearcoatNormal+gDn*.75);\n#endif', 'after'],
   ['fragmentShader', 'aomap_fragment', `reflectedLight.directDiffuse*=uLit; reflectedLight.directSpecular*=uLit; { float ao=mix(1.,.5+.5*smoothstep(.2,1.,vO.y),1.-smoothstep(-.3,.8,normalize(vWN).y)); if(uMode==1.||uMode==2.) ao=.7; reflectedLight.indirectDiffuse*=ao; reflectedLight.indirectSpecular*=ao;
@@ -363,9 +363,9 @@ function kedrCabin({ put, add, box, bins, flush, F, M, mk, interior, col, wetOn 
   const nm = new THREE.MeshStandardMaterial({ color: '#e2511c', emissive: '#ff5a1c', emissiveIntensity: .25, roughness: .5 });
   const nshape = poly([[-.028, -.16], [.028, -.16], [.011, .86], [-.011, .86]]);
   const needles = inst(mergeGeometries([new THREE.ShapeGeometry(nshape).rotateY(PI).translate(0, 0, -.02), new THREE.CircleGeometry(.11, 14).rotateY(PI).translate(0, 0, -.03)].map(g => g.index ? g.toNonIndexed() : g)), nm, 5);
-  const lm = new THREE.MeshBasicMaterial({ color: '#ffffff' }), lampsM = inst(new THREE.CircleGeometry(.0085, 14).rotateY(PI), lm, 4);
+  const lm = new THREE.MeshBasicMaterial({ color: '#ffffff' }), lampsM = inst(new THREE.CircleGeometry(.0085, 14).rotateY(PI), lm, 6);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = V3(0, 0, 0), _s = V3(1, 1, 1), _e = new THREE.Euler(), _c = new THREE.Color();
-  const lit = [['#ffb12a', .58], ['#ff6a1c', .557], ['#ff2a1c', .243], ['#3f8dff', .22]];
+  const lit = [['#ffb12a', .58], ['#ff6a1c', .557], ['#ff2a1c', .243], ['#3f8dff', .22], ['#35e06a', .534], ['#35e06a', .266]];
   lit.forEach(([, x], i) => { lampsM.setMatrixAt(i, _m.makeTranslation(x, 1.457, .322)); lampsM.setColorAt(i, _c.set('#111')); });
 
   /* ---- levers: gear, low range, handbrake ---- */
@@ -430,8 +430,8 @@ function kedrCabin({ put, add, box, bins, flush, F, M, mk, interior, col, wetOn 
     }
     arms.instanceMatrix.needsUpdate = true;
     // gear lever in its gate (+x is the driver's left), low range and handbrake
-    const g = v.rev ? 5 : v.gear ?? 0, gate = [[1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1]][clamp(g, 0, 5)], hb = !!(v.hand ?? v.handbrake);
-    st.gx += (gate[0] - st.gx) * k(14); st.gz += (gate[1] - st.gz) * k(10); st.low += ((v.low ? 1 : 0) - st.low) * k(8); st.hand += ((hb ? 1 : 0) - st.hand) * k(14);
+    const g = v.sel === 0 ? 0 : v.rev ? 5 : v.gear ?? 0, gate = v.sel === 0 ? [0, 0] : [[1, 1], [1, -1], [0, 1], [0, -1], [-1, 1], [-1, -1]][clamp(g, 0, 5)], hb = !!(v.hand ?? v.handbrake);
+    st.gx += (gate[0] - st.gx) * k(14); st.gz += (gate[1] - st.gz) * k(10); st.low += ((v.lowWant ? 1 : 0) - st.low) * k(8); st.hand += ((hb ? 1 : 0) - st.hand) * k(14);
     const lever = (i, x, y, z, rx, rz, sc) => levers.setMatrixAt(i, _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, 0, rz)), _s.set(sc, sc, sc)));
     lever(0, 0, .995, .12, -.42 + st.gz * .2, -st.gx * .2, 1); lever(1, -.11, .995, 0, -.45 + (st.low - .5) * -.5, .08, .7); lever(2, -.01, .98, -.31, 1.3 - st.hand * .42, 0, .92); levers.instanceMatrix.needsUpdate = true;
     // gauges
@@ -442,7 +442,7 @@ function kedrCabin({ put, add, box, bins, flush, F, M, mk, interior, col, wetOn 
       const [x, y, r] = dials[i]; needles.setMatrixAt(i, _m.compose(_p.set(x, y, .325), _q.setFromAxisAngle(Z, lerp(-PI * .75, PI * .75, clamp(f, 0, 1.02))), _s.set(r * .92, r * .92, .16)));
     });
     needles.instanceMatrix.needsUpdate = true;
-    [!!v.low, !!v.lock, hb, lampsOn ?? night > .5].forEach((on, i) => lampsM.setColorAt(i, on ? _c.set(lit[i][0]) : _c.set(lit[i][0]).multiplyScalar(.035)));
+    [v.lowWant === v.low ? !!v.low : st.t % .5 < .25, v.lockWant === v.lock ? !!v.lock : st.t % .5 < .25, hb, lampsOn ?? night > .5, dash.bl > .4, dash.br > .4].forEach((on, i) => lampsM.setColorAt(i, on ? _c.set(lit[i][0]) : _c.set(lit[i][0]).multiplyScalar(.035)));
     lampsM.instanceColor.needsUpdate = true;
     pm.emissiveIntensity = .1 + .5 * night; nm.emissiveIntensity = .18 + .45 * night;
   }
@@ -454,7 +454,7 @@ function makeJeep(spec, level, shared) {
   const S = spec, R = S.R, wb = S.wb, tr = S.track, com = S.com, kind = S.kind || 'stock', expe = kind === 'expedition', trophy = kind === 'trophy';
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body); body.position.y = -com;
   const interior = new THREE.Group(); body.add(interior);
-  const u = shared || { uDirt: { value: .15 }, uSnow: { value: 0 }, uWet: { value: .2 }, uLit: { value: 1 } }, jn = { value: jeepNoise() }, drop = rainDrops();
+  const u = shared || { uDirt: { value: .15 }, uSnow: { value: 0 }, uWet: { value: .2 }, uLit: { value: 1 }, uLamp: { value: new THREE.Vector4() }, uRev: { value: 0 } }, jn = { value: jeepNoise() }, drop = rainDrops();
   u.jSplat ||= { value: (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; return t; })() };
   const wetOn = U.uWetOn || { value: 0 }, snowOn = U.uSnowOn || { value: 0 }, clock = U.uTime || { value: 0 };
   const mk = (name, T, o, mode, isPaint) => Object.assign(patch(new T(o), 'jeep-' + (T === THREE.MeshPhysicalMaterial), EDITS, { ...u, uJN: jn, jDropMap: drop.map, jDropHas: drop.has, jRain: wetOn, jTime: clock, uMode: { value: mode }, uPaint: { value: isPaint ? 1 : 0 } }), { name });
@@ -1011,7 +1011,7 @@ function makeJeep(spec, level, shared) {
 
   const head = new THREE.Object3D(); head.position.set(0, 1.04 - com, 2.05); root.add(head);
   const eye = V3(.4, 1.71 - com, -.2);
-  return { root, body, wheels, spec, mats: M, u, head, steering, eye, interior, dash, pose, lamps };
+  return { root, body, wheels, spec, mats: M, u, head, steering, eye, interior, dash, pose, lamps, gauge };
 }
 
 /* The car as the game uses it: the near model (lighter on LITE) and a far one of a few meshes that shares its mud, snow and wet.
