@@ -24,14 +24,14 @@ const TILE_CAP = 1200;                        // tile cache is dropped above thi
 const SITE_GAP = 420;                         // sites are about this far apart along the track
 const MINI_M = 250, BIG_M = 2000;             // metres across the minimap and the large map
 const TRAIL_MAX = 1500;                       // tyre-track strokes kept
-const MINI_CSS = 132;                         // minimap size in CSS px
+const MINI_CSS = 176;                         // minimap size in CSS px
 const BIG_CSS_MAX = 640;                      // large map, CSS px
 const RPM_MIN = 900, RPM_MAX = 7600;
 const ARC_LEN = 276.5;                        // half circle, radius 88
 const SINK_SHOW = .25;                        // the sink gauge appears above this
 const WORD_MS = 2200;                         // how long a flashed weather word stays
-const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock. E and Q change gear, G back to automatic, N neutral. C camera, H headlights, comma and full stop indicators, R reset, M mute, Escape menu.';
-const TOUCH_LINE = 'Turn the wheel to steer. Press low on a pedal for light pressure, slide up for more. Pull the lever for the handbrake. 4L goes in at a crawl, Lock below 20 km/h. The gear gate has R, N and D; plus and minus pick gears by hand.';
+const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock. P, N and G are park, neutral and drive, E and Q change gear by hand. C camera, H headlights, comma and full stop indicators, R reset, M mute, Escape menu.';
+const TOUCH_LINE = 'Turn the wheel to steer. Hold a pedal, slide up for more and down for less. Swipe the gear lever up or down. 4L goes in at a crawl, Lock below 20 km/h. The P in a circle is the handbrake.';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
@@ -45,14 +45,14 @@ const surfName = v => (typeof v === 'number' ? SURF_NAMES[v] ?? '' : v);
 // One 64 m ground tile: dark green forest floor, forest shade and water, in world metres.
 function makeTile(ix, iz) {
   const x0 = ix * TILE, z0 = iz * TILE, cv = makeCanvas(TILE_PX), g = cv.getContext('2d'), sc = TILE_PX / TILE;
-  g.fillStyle = '#1d3a2b'; g.fillRect(0, 0, TILE_PX, TILE_PX);
+  g.fillStyle = '#27313a'; g.fillRect(0, 0, TILE_PX, TILE_PX);
   const f = FOREST_CELL * sc, nf = TILE / FOREST_CELL;
   for (let j = 0; j < nf; j++) for (let i = 0; i < nf; i++) {
     const d = forestAt(x0 + (i + .5) * FOREST_CELL, z0 + (j + .5) * FOREST_CELL);
-    if (d > .04) { g.fillStyle = `rgba(6, 20, 13, ${Math.min(1, d).toFixed(2)})`; g.fillRect(i * f, j * f, f + 1, f + 1); }
+    if (d > .04) { g.fillStyle = `rgba(13, 17, 22, ${Math.min(1, d).toFixed(2)})`; g.fillRect(i * f, j * f, f + 1, f + 1); }
   }
   const w = WATER_CELL * sc, nw = TILE / WATER_CELL;
-  g.fillStyle = '#2e6f96';
+  g.fillStyle = '#2f6285';
   for (let j = 0; j < nw; j++) for (let i = 0; i < nw; i++) {
     if (heightAt(x0 + (i + .5) * WATER_CELL, z0 + (j + .5) * WATER_CELL) < WATER) g.fillRect(i * w, j * w, w + 1, w + 1);
   }
@@ -60,11 +60,11 @@ function makeTile(ix, iz) {
 }
 
 const ICON = {
-  camera: '<path d="M3 8h3.5l2-3h7l2 3H21v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
-  reset: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
-  sound: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
-  mute: '<path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
-  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  camera: '<path fill="currentColor" fill-rule="evenodd" d="M3.5 7.500h3.700l1.7-2.500h6.200l1.7 2.500h3.700v11.500h-17zM12 9.200a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"/><circle cx="12" cy="13.2" r="1.7" fill="currentColor"/>',
+  reset: '<path d="M4 11a8 8 0 0 1 14.5-3.600L20.5 9.500M20.5 4.500v5h-5M20 13a8 8 0 0 1-14.5 3.600L3.5 14.500M3.5 19.500v-5h5"/>',
+  sound: '<path fill="currentColor" d="M4 9.500h3.500L12 5.500v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  mute: '<path fill="currentColor" d="M4 9.500h3.500L12 5.500v13l-4.5-4H4z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/>',
+  menu: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.3 4.9L10.5 1.9L13.5 1.9L13.7 4.9L15.8 5.8L18.1 3.8L20.2 5.9L18.2 8.2L19.1 10.3L22.1 10.5L22.1 13.5L19.1 13.7L18.2 15.8L20.2 18.1L18.1 20.2L15.8 18.2L13.7 19.1L13.5 22.1L10.5 22.1L10.3 19.1L8.2 18.2L5.9 20.2L3.8 18.1L5.8 15.8L4.9 13.7L1.9 13.5L1.9 10.5L4.9 10.3L5.8 8.2L3.8 5.9L5.9 3.8L8.2 5.8zM12 8.600a3.4 3.4 0 1 0 0 6.800a3.4 3.4 0 1 0 0-6.800z"/>',
 };
 const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${d}</svg>`;
 
@@ -112,25 +112,23 @@ const TEMPLATE = `
     </div>
   </div>
   <div class="util">
-    <button type="button" class="round" data-act="camera" aria-label="Camera" title="Camera (C)">${svg(ICON.camera)}</button>
-    <button type="button" class="round" data-act="reset" aria-label="Reset car" title="Reset (R)">${svg(ICON.reset)}</button>
-    <button type="button" class="round" data-act="mute" id="mute" aria-label="Mute" aria-pressed="false" title="Mute (M)">${svg(ICON.sound)}</button>
-    <button type="button" class="round" data-act="menu" aria-label="Menu" title="Menu (Esc)">${svg(ICON.menu)}</button>
+    <button type="button" class="key" data-act="camera" aria-label="Camera" title="Camera (C)">${svg(ICON.camera)}</button>
+    <button type="button" class="key" data-act="reset" aria-label="Reset car" title="Reset (R)">${svg(ICON.reset)}</button>
+    <button type="button" class="key" data-act="mute" id="mute" aria-label="Mute" aria-pressed="false" title="Mute (M)">${svg(ICON.sound)}</button>
+    <button type="button" class="key" data-act="menu" aria-label="Menu" title="Menu (Esc)">${svg(ICON.menu)}</button>
   </div>
   <div class="sig">
-    <button type="button" class="round" data-act="left" id="left" aria-pressed="false" aria-label="Left indicator" title="Left indicator (,)">${svg('<path d="M11 5 4 12l7 7v-4h9V9h-9z"/>')}</button>
-    <button type="button" class="round" data-act="lights" id="lights" aria-pressed="false" aria-label="Headlights: off, dipped, main beam" title="Headlights (H)">${svg('<path d="M11 6c5 0 8 2.5 8 6s-3 6-8 6c1-4 1-8 0-12z"/><path class="ray" d="M8 8 3 9.5M8 12l-5 1.5M8 16l-5 1.5"/>')}</button>
-    <button type="button" class="round" data-act="hazard" id="hazard" aria-pressed="false" aria-label="Hazard lights" title="Hazard lights (/)">${svg('<path d="M12 4 21 19H3zM12 10l3.5 6h-7z"/>')}</button>
-    <button type="button" class="round" data-act="right" id="right" aria-pressed="false" aria-label="Right indicator" title="Right indicator (.)">${svg('<path d="M13 5l7 7-7 7v-4H4V9h9z"/>')}</button>
+    <button type="button" class="key" data-act="lights" id="lights" aria-pressed="false" aria-label="Headlights: off, dipped, main beam" title="Headlights (H)">${svg('<path d="M13 6c5 0 8 2.6 8 6s-3 6-8 6c-1.6-3.5-1.6-8.5 0-12z"/><path class="ray" d="M9.5 7H3M9 10.300H3M9 13.700H3M9.5 17H3"/>')}</button>
+    <button type="button" class="key" data-act="hazard" id="hazard" aria-pressed="false" aria-label="Hazard lights" title="Hazard lights (/)">${svg('<path d="M12 3.5 21.5 20h-19zM12 9l4.6 8H7.400z"/><path d="M12 12.800l1.3 2.200h-2.600z"/>')}</button>
+    <button type="button" class="key arrow" data-act="left" id="left" aria-pressed="false" aria-label="Left indicator" title="Left indicator (,)">${svg('<path d="M10.5 5 2.5 12l8 7v-4.300h11V9.300h-11z"/>')}</button>
+    <button type="button" class="key arrow" data-act="right" id="right" aria-pressed="false" aria-label="Right indicator" title="Right indicator (.)">${svg('<path d="M13.5 5l8 7-8 7v-4.300h-11V9.300h11z"/>')}</button>
+    <button type="button" class="key" data-act="side" id="side" aria-pressed="false" aria-label="Position lamps" title="Position lamps">${svg('<path d="M9.4 8.3v7.4c-2.7 0-4.2-1.5-4.2-3.7s1.5-3.7 4.2-3.7zM14.6 8.3v7.4c2.7 0 4.2-1.5 4.2-3.7s-1.5-3.7-4.2-3.7z"/><path d="M3.2 8.3 1.2 7.3M2.8 12H.6M3.2 15.7l-2 1M20.8 8.3l2-1M21.2 12h2.2M20.8 15.7l2 1"/>')}</button>
   </div>
-  <div class="gate" id="gate" role="group" aria-label="Gear lever"><i class="slot"></i><i class="slot b"></i><i class="cross"></i><i class="knob" id="knob"></i>
-    ${[['R', 'Reverse'], ['+', 'Gear up (E)'], ['N', 'Neutral (N)'], ['M', 'Manual gears'], ['D', 'Drive (G)'], ['-', 'Gear down (Q)']].map(([k, n]) => k === 'M' ? '<b class="cell" id="man">M</b>' : `<button type="button" class="cell" data-shift="${k}" aria-label="${n}" title="${n}">${k === '-' ? '−' : k}</button>`).join('')}
+  <div class="aux">
+    <button type="button" class="key word" data-act="low" id="low" aria-pressed="false" aria-label="Low range, 4L" title="Low range (L)"><span>4L</span></button>
+    <button type="button" class="key word" data-act="lock" id="lock" aria-pressed="false" aria-label="Differential lock" title="Differential lock (K)"><span>LOCK</span></button>
   </div>
-  <div class="toggles">
-    <button type="button" class="round word" data-act="low" id="low" aria-pressed="false" aria-label="Low range, 4L" title="Low range (L)"><span>4L</span></button>
-    <button type="button" class="round word" data-act="lock" id="lock" aria-pressed="false" aria-label="Differential lock" title="Differential lock (K)"><span>Lock</span></button>
-  </div>
-  <button type="button" class="mini" id="miniBtn" aria-label="Minimap. Tap for the large map"><canvas id="mini"></canvas></button>
+  <button type="button" class="mini" id="miniBtn" aria-label="Minimap. Tap for the large map"><canvas id="mini"></canvas><i class="north"><svg viewBox="0 0 24 24" id="needle" aria-hidden="true"><path fill="#f0463a" d="M12 3l3 9H9z"/><path fill="#e9edf0" d="M12 21l-3-9h6z"/></svg></i></button>
   <div class="trip" id="km">0.0 km</div>
   <div class="race" id="race" hidden>
     <div>Place <b id="rPlace">1 of 1</b></div>
@@ -175,7 +173,7 @@ export class Hud {
     this.bigctx = this.el.bigc.getContext('2d');
     this.setHour(this.hour);
 
-    this.pad = new Touch(document.body);
+    this.pad = new Touch(document.body, g => this.h.onShift?.(g));
     this.touch = this.pad.state;
 
     this.bind();
@@ -193,7 +191,6 @@ export class Hud {
       if (d.assist) return this.pick('assist', d.assist);
       if (d.blur) return this.pick('blur', d.blur);
       if (d.play) return this.play(d.play);
-      if (d.shift) { navigator.vibrate?.(8); this.nudge(d.shift); return this.h.onShift?.(d.shift); }
       switch (d.act) {
         case 'resume': this.hideMenu(); this.h.onResume?.(); break;
         case 'clear': this.clearTrail(); this.h.onClear?.(); break;
@@ -203,6 +200,7 @@ export class Hud {
         case 'right': this.h.onBlink?.(1); break;
         case 'hazard': this.h.onBlink?.(2); break;
         case 'lights': this.h.onLights?.(); break;
+        case 'side': this.h.onSide?.(); break;
         case 'low': this.h.onLow?.(); break;
         case 'lock': this.h.onLock?.(); break;
         case 'flow': this.flow = !this.flow; this.updateSelection(); this.h.onFlow?.(this.flow); break;
@@ -285,7 +283,7 @@ export class Hud {
     this.el.menu.hidden = true;
     this.el.results.hidden = true;
     this.el.hud.hidden = false;
-    this.pad.show(this.coarse);
+    this.pad.show(true);
   }
 
   setMute(m) {
@@ -301,9 +299,6 @@ export class Hud {
     this.cache[key] = value;
     this.el[key].textContent = value;
   }
-
-  // the lever is pushed forward or pulled back for a moment, then springs to the middle
-  nudge(k) { if (k !== '+' && k !== '-') return; const e = this.el.knob; e.classList.remove('up', 'down'); void e.offsetWidth; e.classList.add(k === '+' ? 'up' : 'down'); clearTimeout(this.nudgeT); this.nudgeT = setTimeout(() => e.classList.remove('up', 'down'), 170); }
 
   // Lit state of a round toggle, changed only on a real change.
   lit(key, on) {
@@ -350,9 +345,9 @@ export class Hud {
 
     this.lit('low', !!s.low); this.lit('lock', !!s.lock);
     for (const [k, w] of [['low', !!s.lowWait], ['lock', !!s.lockWait]]) if (c[k + 'W'] !== w) { c[k + 'W'] = w; this.el[k].classList.toggle('wait', w); }   // asked for, not in yet
-    if (c.sel !== s.sel) { c.sel = s.sel; this.el.gate.dataset.sel = s.sel; } this.put('man', s.sel === 'M' ? 'M' + s.gear : 'M');
+    if (c.sel !== s.sel) { c.sel = s.sel; this.pad.gear(s.sel); }
     this.lit('left', !!s.blinkOn && (s.blink === -1 || s.blink === 2)); this.lit('right', !!s.blinkOn && (s.blink === 1 || s.blink === 2)); this.lit('hazard', !!s.blinkOn && s.blink === 2);
-    this.lit('lights', s.lamps > 0); if (c.beam !== s.lamps) { c.beam = s.lamps; this.el.lights.classList.toggle('main', s.lamps === 2); }
+    this.lit('lights', s.lamps > 0); this.lit('side', !!s.side); if (c.beam !== s.lamps) { c.beam = s.lamps; this.el.lights.classList.toggle('main', s.lamps === 2); }
     this.touch.low = !!s.low; this.touch.lock = !!s.lock;   // mirrored into the touch state
 
     const d = s.drift || { run: 0, total: 0, mult: 1, angle: 0, active: false };
@@ -453,11 +448,11 @@ export class Hud {
     const cs = Math.cos(phi), sn = Math.sin(phi), c0 = W / 2;
     const at = (x, z) => { const dx = (x - cx) * k, dz = (z - cz) * k; return [c0 + dx * cs - dz * sn, c0 + dx * sn + dz * cs]; };
     const rim = c0 - 9 * u;
-    const inside = (x, y) => round ? Math.hypot(x - c0, y - c0) <= rim : x >= 0 && y >= 0 && x <= W && y <= W;
+    const inside = (x, y) => round ? x > 4 * u && y > 4 * u && x < W - 4 * u && y < W * .8 : x >= 0 && y >= 0 && x <= W && y <= W;
     const th = Math.atan2(Math.cos(s.yaw), Math.sin(s.yaw));  // canvas angle of the car's forward vector
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0f1d15';
+    ctx.fillStyle = '#171d23';
     ctx.fillRect(0, 0, W, W);
 
     // world layer, in metres: ground tiles, the track, tyre tracks
@@ -472,7 +467,7 @@ export class Hud {
     const step = Math.max(4, R / 120);
     ctx.beginPath();
     for (let z = cz - R, i = 0; z <= cz + R; z += step, i++) { const x = trackX(z); if (i) ctx.lineTo(x, z); else ctx.moveTo(x, z); }
-    ctx.strokeStyle = 'rgba(232, 240, 242, .85)'; ctx.lineWidth = Math.max(3.4, 2.4 / k); ctx.stroke();
+    ctx.strokeStyle = 'rgba(158, 166, 178, .95)'; ctx.lineWidth = Math.max(5, 5.5 / k); ctx.stroke();
     const q = this.strokes, reach = R + 20;
     ctx.beginPath();
     for (let i = 0; i < q.length; i += 4) {
@@ -524,21 +519,15 @@ export class Hud {
       ctx.fill(); ctx.stroke();
     }
 
-    // north marker on the rim
-    const [nx, ny] = at(cx, cz - 1), nd = Math.hypot(nx - c0, ny - c0);
-    if (nd > 0) {
-      const px = c0 + (nx - c0) / nd * rim, py = c0 + (ny - c0) / nd * rim;
-      ctx.fillStyle = '#f2f6f7'; ctx.font = `800 ${12 * u}px "Golos Text", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('N', px, py);
-    }
+    if (round) { const [nx, ny] = at(cx, cz - 1), a = Math.round(Math.atan2(nx - c0, c0 - ny) * 57.3); if (this.cache.north !== a) { this.cache.north = a; this.el.needle.style.transform = `rotate(${a}deg)`; } }
 
     // the car: arrow pointing along its heading, signal orange
     const [cxp, cyp] = at(s.x, s.z);
     ctx.save();
     ctx.translate(cxp, cyp); ctx.rotate(th + phi);
     ctx.beginPath();
-    ctx.moveTo(8 * u, 0); ctx.lineTo(-6 * u, -5.5 * u); ctx.lineTo(-3 * u, 0); ctx.lineTo(-6 * u, 5.5 * u); ctx.closePath();
-    ctx.fillStyle = '#ff6a1f'; ctx.strokeStyle = '#070f0b'; ctx.lineWidth = 1.5 * u;
+    ctx.moveTo(11 * u, 0); ctx.lineTo(-8 * u, -8 * u); ctx.lineTo(-4 * u, 0); ctx.lineTo(-8 * u, 8 * u); ctx.closePath();
+    ctx.fillStyle = '#ffc31f'; ctx.strokeStyle = '#070f0b'; ctx.lineWidth = 1.5 * u;
     ctx.fill(); ctx.stroke();
     ctx.restore();
   }
@@ -546,12 +535,7 @@ export class Hud {
   drawMini(s) {
     const W = this.miniPx, u = this.dpr, ctx = this.mctx;
     const th = Math.atan2(Math.cos(s.yaw), Math.sin(s.yaw));
-    ctx.save();
-    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2, 0, Math.PI * 2); ctx.clip();
-    this.paint(ctx, W, s, { k: W / MINI_M, phi: -Math.PI / 2 - th, cx: s.x, cz: s.z, u, round: true, labels: false, R: MINI_M / 2 + 8 });
-    ctx.restore();
-    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2 - u, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(242, 246, 247, .6)'; ctx.lineWidth = 2 * u; ctx.stroke();
+    this.paint(ctx, W, s, { k: W / MINI_M, phi: -Math.PI / 2 - th, cx: s.x, cz: s.z, u, round: true, labels: false, R: MINI_M * .72 });
   }
 
   toggleBig(force) {

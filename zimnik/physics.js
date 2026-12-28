@@ -21,7 +21,7 @@ const GEARS = [3.6, 2.2, 1.5, 1.12, .88], REV = 3.6, LOW = 2.6, IW = 2.6, IDLE =
 export class Vehicle {
   constructor(spec) {
     this.s = spec; this.p = V(); this.q = new THREE.Quaternion(); this.v = V(); this.w = V(); this.gear = 0; this.rpm = 900; this.steer = 0; this.shift = 0; this.flip = 0; this.hit = 0; this.beta = 0; this.speed = 0; this.boundary = false;
-    this.we = IDLE; this.rev = this.auto = false; this.wait = 0; this.assist = 1; this.sel = 1; this.manual = false; this.lowWant = this.lockWant = false; this.xfer = this.dog = this.cut = this.fill = this.kr = this.clunk = this.kick = 0; this.braking = false; this.g = V(); this.surface = 0; this.clutch = 0; this.pv = V(); this.sf = { type: 0, grip: 1, soft: 1, rough: 0 };
+    this.we = IDLE; this.rev = this.auto = false; this.wait = 0; this.assist = 1; this.sel = 1; this.park = false; this.manual = false; this.lowWant = this.lockWant = false; this.xfer = this.dog = this.cut = this.fill = this.kr = this.clunk = this.kick = 0; this.braking = false; this.g = V(); this.surface = 0; this.clutch = 0; this.pv = V(); this.sf = { type: 0, grip: 1, soft: 1, rough: 0 };
     const m = spec.mass, L = spec.len, W = 1.8, h = 1.25; this.I = new THREE.Vector3(m / 12 * (L * L + h * h), m / 12 * (L * L + W * W) * 1.05, m / 12 * (W * W + h * h) * 1.25);
     // double wishbones: every wheel rides on its own spring, damper and moving mass; only the anti-roll bar links left and right
     const S = spec.susp, q4 = m / 4, ax = (k, zb, zr, arb, i) => ({ k, c0: REST - q4 * G / k, cb: 2 * zb * Math.sqrt(k * q4), cr: 2 * zr * Math.sqrt(k * q4), arb, m: spec.axle * .42, w: [i, i + 1] });
@@ -29,7 +29,7 @@ export class Vehicle {
     this.wheels = [0, 1, 2, 3].map(i => ({ front: i < 2, x: (i % 2 ? -1 : 1) * spec.track, z: (i < 2 ? 1 : -1) * spec.wb, om: 0, spin: 0, comp: REST, vh: 0, Fs: 0, Fz: 0, on: false, slip: 0, st: 0, c: V(), sv: V(), gv: V(), n: V(0, 1, 0), px: 0, pz: 0, has: false, d: 0, sink: 0, ky: 0, dig: 0, type: 0, wet: 0, dT: 0, Fy: 0, Fx: 0, del: 0, soft: 0 }));
     this.drv = this.wheels; this.gE = .8; this.sE = .3; this.lockNow = .6; this.wheels.forEach(w => { w.mu = .8; });
   }
-  place(x, z, yaw) { this.p.set(x, heightAt(x, z) + this.s.com + .05, z); const N = normalAt(x, z, V()); this.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), N).multiply(dq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)); this.v.set(0, 0, 0); this.w.set(0, 0, 0); this.steer = 0; this.gear = 0; this.flip = 0; this.we = IDLE; this.rev = this.auto = false; this.sel = 1; this.fill = this.kr = this.kick = 0; this.g.set(0, 0, 0); this.pv.set(0, 0, 0); for (const w of this.wheels) { w.om = 0; w.ky = 0; w.dig = 0; w.has = false; w.sink = 0; w.Fy = 0; w.del = 0; } for (const x of this.ax) { x.h = REST; x.vh = x.a = x.va = 0; } this.drown = 0; }
+  place(x, z, yaw) { this.p.set(x, heightAt(x, z) + this.s.com + .05, z); const N = normalAt(x, z, V()); this.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), N).multiply(dq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw)); this.v.set(0, 0, 0); this.w.set(0, 0, 0); this.steer = 0; this.gear = 0; this.flip = 0; this.we = IDLE; this.rev = this.auto = this.park = false; this.sel = 1; this.fill = this.kr = this.kick = 0; this.g.set(0, 0, 0); this.pv.set(0, 0, 0); for (const w of this.wheels) { w.om = 0; w.ky = 0; w.dig = 0; w.has = false; w.sink = 0; w.Fy = 0; w.del = 0; } for (const x of this.ax) { x.h = REST; x.vh = x.a = x.va = 0; } this.drown = 0; }
   step(dt, inp) {
     const s = this.s; up.set(0, 1, 0).applyQuaternion(this.q); fw.set(0, 0, 1).applyQuaternion(this.q); lf.set(1, 0, 0).applyQuaternion(this.q);
     const vf = this.v.dot(fw), vl = this.v.dot(lf), sp = this.v.length(); this.speed = sp;
@@ -89,7 +89,7 @@ export class Vehicle {
       const un = Math.max(.25, up.dot(n)), d = (a.y - h) * n.y / un, del = s.rest + s.R - d - w.comp, rate = clamp((del - w.del) / dt, -5, 5); w.del = del;
       w.st = w.front ? this.steer + this.kick : 0; if (w.front && Math.abs(this.steer) > .02) { const t = Math.tan(this.steer), k = 2 * s.wb; w.st = Math.atan(t / (1 - t * w.x / k)) + this.kick; }      // Ackermann: the inner wheel turns tighter
       vp.copy(this.w).cross(r).add(this.v); w.gv.copy(vp);
-      const dT = w.dT, vr = vp.dot(fw); let bT = br * s.mass * 1.2 * (w.front ? 1.25 : .75) + 6; if (A1 && br > .05 && Math.abs(vr) > 2.5 && Math.abs(w.om * s.R) < Math.abs(vr) * .6) bT *= .2; if (inp.hand && !w.front) bT += 3400; if (esc >= 0 && this.wheels[esc] === w) bT += this.esc * 1500;
+      const dT = w.dT, vr = vp.dot(fw); let bT = br * s.mass * 1.2 * (w.front ? 1.25 : .75) + 6; if (A1 && br > .05 && Math.abs(vr) > 2.5 && Math.abs(w.om * s.R) < Math.abs(vr) * .6) bT *= .2; if (inp.hand && !w.front) bT += 3400; if (this.park) bT += 5200; if (esc >= 0 && this.wheels[esc] === w) bT += this.esc * 1500;
       const I = IW;
       if (del <= 0) { w.on = false; w.Fz = 0; w.Fy = w.Fx = 0; w.slip = 0; w.sink = Math.max(0, w.sink - dt * .4); w.om += dT / I * dt; w.om -= clamp(w.om, -bT / I * dt, bT / I * dt); w.om = clamp(w.om, -220, 220); w.spin += w.om * dt; continue; }
       onG++; w.on = true; const Fz = clamp(KT * del + (del > .12 ? 5e5 * (del - .12) : 0) + CT * rate, 0, Wst * 7); w.Fz = Fz;

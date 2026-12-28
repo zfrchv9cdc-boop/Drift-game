@@ -48,7 +48,7 @@ async function load() {
   gates = makeGates(); scene.add(gates.group);
   props = makeProps(Q.q); scene.add(props.group); finish(props.group);
   water = makeWater(quality === 'low', () => [fx.group, flakes, rain, map.mesh]); scene.add(water); water.ground = terrain; water.light = on => models.forEach((o, i) => on ? o.lod?.(200, true) : o.lod?.(camera.position.distanceTo(vehicles[i].p), i > 0)); solids.sources.push((x, z) => forest.near(x, z), (x, z) => props.near(x, z));
-  await step(.7, 'Warming the engine'); setCar(S.car); await Promise.all([skyWait, pbrWait]); await step(.8, 'Setting the sun'); weather = new Weather({ hour: S.hour }); weather.flow = S.flow; weather.set(LABEL[S.weather] ? S.weather : 'auto', true); sites(0); hud.pad?.paint?.(THREE, renderer, scene.environment)?.catch?.(e => console.warn('controls', e));
+  await step(.7, 'Warming the engine'); setCar(S.car); await Promise.all([skyWait, pbrWait]); await step(.8, 'Setting the sun'); weather = new Weather({ hour: S.hour }); weather.flow = S.flow; weather.set(LABEL[S.weather] ? S.weather : 'auto', true); sites(0);
   cine = new Cine(renderer, scene, camera, light, head, quality === 'low'); if (!cine.ok) cine = null;
   if (quality === 'high' && !cine) await post(); else if (!cine) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 52%,transparent 55%,rgba(20,6,2,.42) 100%)'; canvas.after(d); }   // phones: vignette without a render pass
   climate(0); lamps(NOW.night > .5); await land.fill(0, 0); for (let i = 0; i < 400; i++) forest.update(camera, U.uSun.value, 0);
@@ -102,13 +102,14 @@ function signals(dt, me) {
   // indicators: a relay at about 85 beats a minute, cancelled by the steering wheel coming back after the turn
   const b = S.blink || 0; if (b) { const t = blinkT; blinkT += dt; const on = blinkT % .7 < .37; if (on !== (t % .7 < .37) || !t) sound.tick?.(on || !t); if (b !== 2) { const k = me.steer / Math.max(.08, me.lockNow) * -b; if (k > .3) armed = true; else if (armed && k < .08) blink(0); } } else blinkT = 0;
   const lit = b && blinkT % .7 < .37 ? 1 : 0; [-1, 1].forEach((d, i) => { const v = lit && (b === 2 || b === d) ? 1 : 0; glowB[i] += (v - glowB[i]) * e(v ? 26 : 17); });
-  vehicles.forEach((v, i) => { const u = models[i].u, L = u.uLamp.value; L.x = i ? (S.lamps ? 1 : 0) : bulb * (1 + .6 * beam); L.y += ((v.braking && S.mode === 'drive' ? 1 : 0) - L.y) * e(22); L.z = i ? 0 : glowB[0]; L.w = i ? 0 : glowB[1]; u.uRev.value += ((v.rev ? 1 : 0) - u.uRev.value) * e(18); });
+  vehicles.forEach((v, i) => { const u = models[i].u, L = u.uLamp.value; L.x = i ? (S.lamps ? 1 : 0) : Math.max(S.side ? .3 : 0, bulb * (1 + .6 * beam)); L.y += ((v.braking && S.mode === 'drive' ? 1 : 0) - L.y) * e(22); L.z = i ? 0 : glowB[0]; L.w = i ? 0 : glowB[1]; u.uRev.value += ((v.rev ? 1 : 0) - u.uRev.value) * e(18); });
   const L = models[0].u.uLamp.value, dark = 1.1; U.uGlowC.value.set((.05 * Math.min(1, L.x) + .40 * L.y) * dark, L.z * .7, L.w * .7, models[0].u.uRev.value * .8);
 }
 function blink(d) { S.blink = S.blink === d ? 0 : d; armed = false; blinkT = 0; }
 // the gear lever: R, N and D, or + and - to pick gears yourself; D hands the gears back to the box
 function shift(to) { const v = vehicles[0]; if (!v || S.mode !== 'drive') return; const f = v.v.x * Math.sin(v.yaw()) + v.v.z * Math.cos(v.yaw());
-  if (to === 'R') { if (f > 1.6) return hud.toast('Stop before reverse', 'bad'); v.sel = -1; v.manual = false; } else if (to === 'N') { v.sel = 0; }
+  v.park = false;
+  if (to === 'R') { if (f > 1.6) return hud.toast('Stop before reverse', 'bad'); v.sel = -1; v.manual = false; } else if (to === 'P') { if (Math.abs(f) > 1.6) return hud.toast('Stop before park', 'bad'); v.sel = 0; v.park = true; return; } else if (to === 'N') { v.sel = 0; }
   else if (f < -1.6) return hud.toast('Stop first', 'bad'); else if (to === 'D') { v.sel = 1; v.manual = false; v.auto = false; }
   else { const up = to === '+'; if (v.sel < 1) { v.sel = 1; v.manual = true; v.gear = 0; return; } v.manual = true; const g = v.gear + (up ? 1 : -1); if (g < 0 || g > 4 || v.rev) return; const rpm = v.speed / v.s.R * 9.55 * v.s.final * (v.low ? 2.6 : 1) * [3.6, 2.2, 1.5, 1.12, .88][g]; if (!up && rpm > v.s.red * 1.02) return hud.toast('Too fast for that gear', 'bad'); v.gear = g; v.shift = .2; }
   sound.start(); }
@@ -124,13 +125,13 @@ const handlers = {
   onResume() { sound.start(); S.mode = 'drive'; hud.hideMenu(); }, onMenu() { S.mode === 'drive' ? toMenu(true) : S.inGame && handlers.onResume(); },
   onReset() { const v = vehicles[0]; if (!v || S.mode !== 'drive') return; let { x, z } = v.p, yaw = v.yaw(); if (race || v.drown > 1 || v.flip > 1 || Math.abs(x - trackX(z)) > 60) { x = trackX(z); yaw = trackDir(z) + (Math.cos(yaw - trackDir(z)) < 0 && !race ? Math.PI : 0); } v.place(x, z, yaw); chase = null; },
   onCamera() { S.cam = (S.cam + 1) % 4; store.set('cam', S.cam); chase = null; hud.toast(['Chase camera', 'Low camera', 'Driver\'s seat', 'Trail from above'][S.cam], 'info'); },
-  onMute() { sound.start(); sound.setMuted(!sound.muted); return sound.muted; }, onBlur(b) { S.blur = b; store.set('blur', b); }, onQuality(q) { if (q !== quality) { store.set('quality', q); location.reload(); } }, onShift: shift, onBlink: blink, onLights() { lamps((S.lamps + 1) % 3); hud.toast(['Headlights off', 'Dipped beam', 'Main beam'][S.lamps], 'info'); }, onLow() { const v = vehicles[0]; if (!v) return; v.lowWant = !v.lowWant; if (v.speed > (v.low ? 4.5 : 1.9) && v.lowWant !== v.low) hud.toast(v.lowWant ? 'Slow to a crawl for 4L' : 'Slow down for 4H', 'info'); }, onLock() { const v = vehicles[0]; if (!v) return; v.lockWant = !v.lockWant; if (v.lockWant && v.speed > 6) hud.toast('Slow below 20 km/h to lock', 'info'); }, onAssist(a) { S.assist = a; store.set('assist', a); if (vehicles[0]) vehicles[0].assist = a === 'assisted' ? 1 : 0; }, onClear() { map.clear(); ruts.clear(); hud.clearTrail(); },
+  onMute() { sound.start(); sound.setMuted(!sound.muted); return sound.muted; }, onBlur(b) { S.blur = b; store.set('blur', b); }, onQuality(q) { if (q !== quality) { store.set('quality', q); location.reload(); } }, onShift: shift, onSide() { S.side = !S.side; hud.toast(S.side ? 'Position lamps on' : 'Position lamps off', 'info'); }, onBlink: blink, onLights() { lamps((S.lamps + 1) % 3); hud.toast(['Headlights off', 'Dipped beam', 'Main beam'][S.lamps], 'info'); }, onLow() { const v = vehicles[0]; if (!v) return; v.lowWant = !v.lowWant; if (v.speed > (v.low ? 4.5 : 1.9) && v.lowWant !== v.low) hud.toast(v.lowWant ? 'Slow to a crawl for 4L' : 'Slow down for 4H', 'info'); }, onLock() { const v = vehicles[0]; if (!v) return; v.lockWant = !v.lockWant; if (v.lockWant && v.speed > 6) hud.toast('Slow below 20 km/h to lock', 'info'); }, onAssist(a) { S.assist = a; store.set('assist', a); if (vehicles[0]) vehicles[0].assist = a === 'assisted' ? 1 : 0; }, onClear() { map.clear(); ruts.clear(); hud.clearTrail(); },
 };
 
 /* ---------- input ---------- */
 const held = new Set(); let kSteer = 0, padWas = 0;
 const typing = e => e.target.closest?.('button,input,select,a') && (e.code === 'Space' || e.code === 'Enter');
-addEventListener('keydown', e => { if (typing(e) && S.mode !== 'drive') return; if (S.mode === 'drive' && /Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; held.add(e.code); if (S.mode === 'drive') { if (e.code === 'KeyC') handlers.onCamera(); if (e.code === 'KeyR') handlers.onReset(); if (e.code === 'KeyH') handlers.onLights(); if (e.code === 'KeyE') shift('+'); if (e.code === 'KeyQ') shift('-'); if (e.code === 'KeyG') shift('D'); if (e.code === 'KeyN') shift('N'); if (e.code === 'Comma') blink(-1); if (e.code === 'Period') blink(1); if (e.code === 'Slash') blink(2); if (e.code === 'KeyL') handlers.onLow(); if (e.code === 'KeyK') handlers.onLock(); } if (e.code === 'KeyM') handlers.onMute(); if (e.code === 'Escape') handlers.onMenu(); });
+addEventListener('keydown', e => { if (typing(e) && S.mode !== 'drive') return; if (S.mode === 'drive' && /Arrow|Space/.test(e.code)) e.preventDefault(); if (e.repeat) return; held.add(e.code); if (S.mode === 'drive') { if (e.code === 'KeyC') handlers.onCamera(); if (e.code === 'KeyR') handlers.onReset(); if (e.code === 'KeyH') handlers.onLights(); if (e.code === 'KeyE') shift('+'); if (e.code === 'KeyQ') shift('-'); if (e.code === 'KeyG') shift('D'); if (e.code === 'KeyN') shift('N'); if (e.code === 'KeyP') shift('P'); if (e.code === 'Comma') blink(-1); if (e.code === 'Period') blink(1); if (e.code === 'Slash') blink(2); if (e.code === 'KeyL') handlers.onLow(); if (e.code === 'KeyK') handlers.onLock(); } if (e.code === 'KeyM') handlers.onMute(); if (e.code === 'Escape') handlers.onMenu(); });
 addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
 const on = (...c) => c.some(k => held.has(k)) ? 1 : 0;
 function input(dt) {
@@ -141,13 +142,13 @@ function input(dt) {
 }
 
 /* ---------- one frame of simulation ---------- */
-const gearName = v => v.sel === 0 ? 'N' : v.rev ? 'R' : v.gear + 1;
+const gearName = v => v.park ? 'P' : v.sel === 0 ? 'N' : v.rev ? 'R' : v.gear + 1;
 const turn = new THREE.Quaternion(), GROUND = ['Deep snow', 'Mud', 'Ice', 'Packed trail', 'Water', 'Forest floor', 'Tarmac', 'Sand'];
 const safe = new THREE.Vector3(); let slowmo = 0, airT = 0, intro = 0, rumbleT = 0;
 function rumble(strong, weak, ms) { if (time < rumbleT) return; rumbleT = time + ms / 1000; const g = navigator.getGamepads?.().find?.(Boolean); g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}); }
 let acc = 0, tick = 0, time = 0, strokes = [], dirt = 0; const HOLD = { steer: 0, throttle: 0, brake: 0, hand: true };
 function frame(dt, inp) {
-  if (S.mode === 'drive') hud.pad?.follow?.(dt, (vehicles[0].steer + vehicles[0].kick * 1.6) / Math.max(.08, vehicles[0].lockNow || .6), vehicles[0].speed);
+  if (S.mode === 'drive') hud.pad?.follow?.(dt, (vehicles[0].steer + vehicles[0].kick * 1.6) / Math.max(.08, vehicles[0].lockNow || .6), vehicles[0].speed, inp);
   dt = Math.min(dt, .12); time += dt;      // slow frames must not become slow motion
   if (slowmo > 0) { slowmo -= dt; dt *= .35; } const drive = S.mode === 'drive', me = vehicles[0];
   if (drive || !S.inGame) {
@@ -171,7 +172,7 @@ function frame(dt, inp) {
   const st = terrain.userData.step; U.uGrid.value.set(Math.round(me.p.x / st) * st, Math.round(me.p.z / st) * st);
   light.position.copy(me.p).addScaledVector(U.uSun.value, 40); light.target.position.copy(me.p); light.target.updateMatrixWorld();
   if (head.intensity) { head.position.set(0, 1.04 - me.s.com, me.s.len / 2 + .05).applyQuaternion(me.q).add(me.p); head.target.position.set(0, 1.04 - me.s.com, 20).applyQuaternion(me.q).add(me.p); head.target.updateMatrixWorld(); }
-  if (swoop) camera.position.copy(base); const k = view(dt, me); air(dt, me); if (k) base.copy(k); forest.update(camera, U.uSun.value, dt); if (drive) hud.update({ low: me.low, lock: me.lock, lowWait: me.lowWant !== me.low, lockWait: me.lockWant !== me.lock, sel: me.rev ? 'R' : me.sel === 0 ? 'N' : me.manual ? 'M' : 'D', blink: S.blink || 0, blinkOn: glowB[0] + glowB[1] > .4, lamps: S.lamps, red: me.s.red, sink: Math.max(...me.wheels.map(w => w.sink)) / .34, cockpit: S.cam === 2 && !!models[0].dash, assist: S.assist, surface: GROUND[me.surface], kmh: Math.round(me.speed * 3.6), gear: gearName(me), rpm: me.rpm, drift: score, race: race && { state: race.state, count: race.count, time: race.time, place: race.place, n: vehicles.length, left: race.left }, km: S.km, weather: LABEL[weather.kind], hour: weather.hour, x: me.p.x, z: me.p.z, yaw: me.yaw(), rivals: vehicles.slice(1).map(v => ({ x: v.p.x, z: v.p.z })) });
+  if (swoop) camera.position.copy(base); const k = view(dt, me); air(dt, me); if (k) base.copy(k); forest.update(camera, U.uSun.value, dt); if (drive) hud.update({ low: me.low, lock: me.lock, lowWait: me.lowWant !== me.low, lockWait: me.lockWant !== me.lock, sel: me.park ? 'P' : me.rev ? 'R' : me.sel === 0 ? 'N' : me.manual ? 'M' : 'D', blink: S.blink || 0, blinkOn: glowB[0] + glowB[1] > .4, lamps: S.lamps, side: !!S.side, red: me.s.red, sink: Math.max(...me.wheels.map(w => w.sink)) / .34, cockpit: S.cam === 2 && !!models[0].dash, assist: S.assist, surface: GROUND[me.surface], kmh: Math.round(me.speed * 3.6), gear: gearName(me), rpm: me.rpm, drift: score, race: race && { state: race.state, count: race.count, time: race.time, place: race.place, n: vehicles.length, left: race.left }, km: S.km, weather: LABEL[weather.kind], hour: weather.hour, x: me.p.x, z: me.p.z, yaw: me.yaw(), rivals: vehicles.slice(1).map(v => ({ x: v.p.x, z: v.p.z })) });
 }
 // where the sounds of the forest are, seen from the driver
 let smokeT = 0; function chimneys(dt, me) { if ((smokeT -= dt) > 0) return; smokeT = .22; let n = 0; for (const s of props.smokes || []) { if (n > 2 || Math.hypot(s.x - me.p.x, s.z - me.p.z) > 130) continue; n++; fx.d.add(s.x, s.y, s.z, 0, .9, 0, .22, 5 + Math.random() * 3, 0, .55); } }
