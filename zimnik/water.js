@@ -24,7 +24,7 @@ export function makeWater(lite, hidden) {
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` };
-  const size = lite ? 512 : 1024, m = new Reflector(new THREE.PlaneGeometry(860, 860), { shader, textureWidth: size, textureHeight: size, clipBias: .002, multisample: lite ? 0 : 4 });
+  const size = lite ? 512 : FAST ? 768 : 1024, m = new Reflector(new THREE.PlaneGeometry(860, 860), { shader, textureWidth: size, textureHeight: size, clipBias: .002, multisample: lite || FAST ? 0 : 4 });
   Object.assign(m.material.uniforms, { uPbr: U.uPbr, uNoise: U.uNoise, uShade: U.uShade, uTime: U.uTime, uRain: U.uRain, uSun: U.uSun, uSunCol: U.uSunCol, uHor: U.uHor, uCar: U.uCar, uWake: { value: new THREE.Vector3() } });
   m.material.transparent = true; m.material.depthWrite = true; m.renderOrder = 1; m.rotation.x = -Math.PI / 2; m.position.set(0, WATER, 0); m.updateMatrixWorld();
   // draw the mirror only while some water is in view

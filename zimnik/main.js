@@ -1,5 +1,5 @@
 // Game engine: loading, loop, input, cameras, modes.
-import { view as page, turnStyles } from './turn.js';
+import { view as page, turnStyles, touchAt } from './turn.js';
 import * as THREE from 'three';
 import { NOW, WATER, tarBand, duneBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
 import { Weather, LABEL } from './weather.js';
@@ -20,9 +20,9 @@ import * as Tex from './textures.js';
 
 const store = { get(k, d) { try { return localStorage.getItem('zimnik-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('zimnik-' + k, v); } catch {} } };
 const quality = LITE ? 'low' : 'high';
-const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: FAST ? 2 : 1.75 }, low: { res: 1536, win: 64, cells: 250, grains: 4200, dust: 220, shadow: 1536, log: 110000, q: 0, px: 1.5 } }[quality];
+const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: 1.75 }, low: { res: 1536, win: 64, cells: 250, grains: 4200, dust: 220, shadow: 1536, log: 110000, q: 0, px: 1.5 } }[quality];
 const TICK = 1 / 240, keys = Object.keys(SPECS);
-const S = { car: SPECS[store.get('car')] ? store.get('car') : 'kedr', hour: +store.get('hour', 9.2), flow: store.get('flow', '1') === '1', weather: store.get('weather', 'auto'), km: 0, quality, best: +store.get('best', 0) || 0, mode: 'menu', inGame: false, cam: +store.get('cam', 0) || 0, assist: store.get('assist', 'assisted'), lamps: null, paused: false, orbit: .7 };
+const S = { car: SPECS[store.get('car')] ? store.get('car') : 'kedr', hour: +store.get('hour', 9.2), flow: store.get('flow', '1') === '1', weather: store.get('weather', 'auto'), km: 0, quality, best: +store.get('best', 0) || 0, mode: 'menu', inGame: false, cam: +store.get('cam', 0) || 0, assist: store.get('assist', 'assisted'), blur: store.get('blur', 'on'), lamps: null, paused: false, orbit: .7 };
 const canvas = document.getElementById('game');
 let land = null, weather = null, rain = null, forest = null, flakes = null, water = null, cine = null, props, renderer, scene, camera, sky, light, head, terrain, map, fx, gates, composer, race = null, hud, vehicles = [], models = [];
 const sound = new Sound(), score = new DriftScore(), cache = new Map();
@@ -85,7 +85,7 @@ addEventListener('resize', resize);
 /* ---------- cars, time, modes ---------- */
 function modelOf(key) { let m = cache.get(key); if (!m) { m = buildJeep(SPECS[key]); cache.set(key, m); scene.add(m.root); } return m; }
 function lineUp(list) { for (const m of cache.values()) m.root.visible = false; models = list.map(modelOf); models.forEach(m => m.root.visible = true); vehicles = list.map((k, i) => { const v = new Vehicle(SPECS[k]); v.assist = i || S.assist === 'assisted' ? 1 : 0; return v; }); for (let i = 0; i < 3; i++) { U.uCar.value[i].set(9999, 9999, 0, 1); U.uCarY.value.setComponent(i, 99); } }
-function setCar(key) { fx.dirt.clear(); S.car = key; store.set('car', key); const o = vehicles[0], p = o ? [o.p.x, o.p.z, o.yaw()] : [trackX(0), 0, trackDir(0)]; if (race) return; lineUp([key]); vehicles[0].place(...p); settle(); }
+function setCar(key) { eyeing.turn = eyeing.lift = 0; fx.dirt.clear(); S.car = key; store.set('car', key); const o = vehicles[0], p = o ? [o.p.x, o.p.z, o.yaw()] : [trackX(0), 0, trackDir(0)]; if (race) return; lineUp([key]); vehicles[0].place(...p); settle(); }
 function settle() { for (let i = 0; i < 200; i++) for (const v of vehicles) v.step(TICK, { steer: 0, throttle: 0, brake: 0, hand: true }); }
 let night = null, mist = new THREE.Color();
 function climate(dt) { weather.step(dt, { renderer, scene, sky, light }, land); fx.light({ sun: NOW.sun, sunI: NOW.sunI, hor: NOW.hor, zen: NOW.zen, env: NOW.env }); cine?.grade(NOW); const n = NOW.night > .5; if (n !== night) { night = n; lamps(n); }
@@ -95,7 +95,7 @@ function bands(z) { const t = tarBand(Math.round((z - 900) / 1500)), d = duneBan
 // places come and go beside the endless track
 const up = new Map(); function sites(z) { const c = Math.round(z / 420); for (const k of up.keys()) if (Math.abs(k - c) > 1) { props.release(k); up.delete(k); } for (let k = c - 1; k <= c + 1; k++) if (!up.has(k)) { up.set(k, 1); props.place(k, siteAt(k)); return; } }
 function lamps(on) { S.lamps = on; head.intensity = on ? 1500 : 0; for (const m of cache.values()) m.lamps?.(on); }
-function toMenu(inGame) { S.mode = 'menu'; S.inGame = inGame; store.set('hour', S.hour = weather ? weather.hour : S.hour); hud.showMenu({ car: S.car, hour: S.hour, flow: S.flow, weather: S.weather, quality, inGame, best: S.best, assist: S.assist }); }
+function toMenu(inGame) { S.mode = 'menu'; S.inGame = inGame; store.set('hour', S.hour = weather ? weather.hour : S.hour); hud.showMenu({ car: S.car, hour: S.hour, flow: S.flow, weather: S.weather, quality, inGame, best: S.best, assist: S.assist, blur: S.blur }); }
 function start(mode) {
   sound.start(); score.reset(); strokes = []; held.clear();
   if (mode === 'race') { const o0 = vehicles[0].p.clone(); map.clear(); ruts.clear(); hud.clearTrail(); lineUp([S.car, ...keys.filter(k => k !== S.car)]); race = new Race(vehicles, o0.z, 3000); race.grid(); gates.set(race); settle(); }
@@ -107,7 +107,7 @@ const handlers = {
   onResume() { sound.start(); S.mode = 'drive'; hud.hideMenu(); }, onMenu() { S.mode === 'drive' ? toMenu(true) : S.inGame && handlers.onResume(); },
   onReset() { const v = vehicles[0]; if (!v || S.mode !== 'drive') return; let { x, z } = v.p, yaw = v.yaw(); if (race || v.drown > 1 || v.flip > 1 || Math.abs(x - trackX(z)) > 60) { x = trackX(z); yaw = trackDir(z) + (Math.cos(yaw - trackDir(z)) < 0 && !race ? Math.PI : 0); } v.place(x, z, yaw); chase = null; },
   onCamera() { S.cam = (S.cam + 1) % 4; store.set('cam', S.cam); chase = null; hud.toast(['Chase camera', 'Low camera', 'Driver\'s seat', 'Trail from above'][S.cam], 'info'); },
-  onMute() { sound.start(); sound.setMuted(!sound.muted); return sound.muted; }, onQuality(q) { if (q !== quality) { store.set('quality', q); location.reload(); } }, onLow() { const v = vehicles[0]; if (!v) return; v.low = !v.low; if (v.low) v.gear = 0; hud.toast(v.low ? 'Low range' : 'High range', 'info'); }, onLock() { const v = vehicles[0]; if (!v) return; v.lock = !v.lock; hud.toast(v.lock ? 'Differentials locked' : 'Differentials open', 'info'); }, onAssist(a) { S.assist = a; store.set('assist', a); if (vehicles[0]) vehicles[0].assist = a === 'assisted' ? 1 : 0; }, onClear() { map.clear(); ruts.clear(); hud.clearTrail(); },
+  onMute() { sound.start(); sound.setMuted(!sound.muted); return sound.muted; }, onBlur(b) { S.blur = b; store.set('blur', b); }, onQuality(q) { if (q !== quality) { store.set('quality', q); location.reload(); } }, onLow() { const v = vehicles[0]; if (!v) return; v.low = !v.low; if (v.low) v.gear = 0; hud.toast(v.low ? 'Low range' : 'High range', 'info'); }, onLock() { const v = vehicles[0]; if (!v) return; v.lock = !v.lock; hud.toast(v.lock ? 'Differentials locked' : 'Differentials open', 'info'); }, onAssist(a) { S.assist = a; store.set('assist', a); if (vehicles[0]) vehicles[0].assist = a === 'assisted' ? 1 : 0; }, onClear() { map.clear(); ruts.clear(); hud.clearTrail(); },
 };
 
 /* ---------- input ---------- */
@@ -117,7 +117,7 @@ addEventListener('keydown', e => { if (typing(e) && S.mode !== 'drive') return; 
 addEventListener('keyup', e => held.delete(e.code)); addEventListener('blur', () => held.clear());
 const on = (...c) => c.some(k => held.has(k)) ? 1 : 0;
 function input(dt) {
-  const want = on('ArrowLeft', 'KeyA') - on('ArrowRight', 'KeyD'), rate = want === 0 ? 4.5 : Math.sign(want) !== Math.sign(kSteer) ? 5.5 : 2.1; kSteer += clamp(want - kSteer, -rate * dt, rate * dt);
+  const want = on('ArrowLeft', 'KeyA') - on('ArrowRight', 'KeyD'), rate = want === 0 ? 6.5 : Math.sign(want) !== Math.sign(kSteer) ? 8 : 3.4; kSteer += clamp(want - kSteer, -rate * dt, rate * dt);
   const t = hud.touch || {}, o = { steer: kSteer + (t.steer || 0), throttle: Math.max(on('ArrowUp', 'KeyW'), t.throttle || 0), brake: Math.max(on('ArrowDown', 'KeyS'), t.brake || 0), hand: !!(on('Space') || t.hand) };
   const g = navigator.getGamepads?.().find?.(Boolean); if (g) { const x = g.axes[0] || 0, b = i => g.buttons[i]?.value || 0; if (Math.abs(x) > .1) o.steer -= Math.sign(x) * ((Math.abs(x) - .1) / .9) ** 1.4; o.throttle = Math.max(o.throttle, b(7)); o.brake = Math.max(o.brake, b(6)); o.hand ||= b(0) > .5 || b(5) > .5; const now = (b(3) > .5) | (b(1) > .5) << 1 | (b(9) > .5) << 2, hit = now & ~padWas; padWas = now; if (hit & 1) handlers.onCamera(); if (hit & 2) handlers.onReset(); if (hit & 4) handlers.onMenu(); }
   o.steer = clamp(o.steer, -1, 1); o.free = want === 0 && Math.abs(o.steer) < .04 && t.free !== false; return o;
@@ -130,7 +130,8 @@ function rumble(strong, weak, ms) { if (time < rumbleT) return; rumbleT = time +
 let acc = 0, tick = 0, time = 0, strokes = [], dirt = 0; const HOLD = { steer: 0, throttle: 0, brake: 0, hand: true };
 function frame(dt, inp) {
   if (S.mode === 'drive') hud.pad?.follow?.(dt, vehicles[0].steer / Math.max(.08, vehicles[0].lockNow || .6), vehicles[0].speed);
-  dt = Math.min(dt, .05); time += dt; if (slowmo > 0) { slowmo -= dt; dt *= .35; } const drive = S.mode === 'drive', me = vehicles[0];
+  dt = Math.min(dt, .12); time += dt;      // slow frames must not become slow motion
+  if (slowmo > 0) { slowmo -= dt; dt *= .35; } const drive = S.mode === 'drive', me = vehicles[0];
   if (drive || !S.inGame) {
     const ai = vehicles.map((v, i) => !drive || race?.state === 'countdown' ? HOLD : i || race?.state === 'done' ? aiInput(v, dt) : inp || HOLD); let hit = 0;
     acc += dt; while (acc >= TICK) { acc -= TICK; tick++; vehicles.forEach((v, i) => { v.step(TICK, ai[i]); if (!i) hit = Math.max(hit, v.hit); if (tick & 1) fx.wheels(v, TICK * 2, i ? .4 : 1); }); bump(); }
@@ -169,16 +170,27 @@ function bump() { for (let i = 0; i < vehicles.length; i++) for (let j = i + 1; 
 function trail(v) { const s = strokes; if (!v.grounded) { s.length = 0; return; } if (!s.length) { s[0] = v.p.x; s[1] = v.p.z; } else { const d = Math.hypot(v.p.x - s[0], v.p.z - s[1]); if (d > 1.5) { if (d < 12) hud.trail(s[0], s[1], v.p.x, v.p.z); s[0] = v.p.x; s[1] = v.p.z; } } }
 
 /* ---------- cameras ---------- */
-const feel = new THREE.Vector3(), headP = [0, 0, 0], headV = [0, 0, 0], eye0 = new THREE.Vector3(.36, .75, .1), UP = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(0, 1, 0); let gaze = 0;
+const eyeing = { yaw: 0, y: 0, turn: 0, lift: 0, zoom: clamp(+store.get('zoom', 1) || 1, .7, 2), held: false, rest: 9 };
+{ const pts = new Map(); let gap = 0; const spot = e => { const q = touchAt(e); return [q.x, q.y]; }, apart = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  canvas.addEventListener('pointerdown', e => { if (S.mode !== 'drive' || S.cam !== 0) return; pts.set(e.pointerId, spot(e)); try { canvas.setPointerCapture(e.pointerId); } catch { /* gone already */ } eyeing.held = true; if (pts.size === 2) gap = apart(); });
+  canvas.addEventListener('pointermove', e => { const o = pts.get(e.pointerId); if (!o) return; const n = spot(e); pts.set(e.pointerId, n); if (pts.size > 1) { const g = apart(); if (gap > 0) eyeing.zoom = clamp(eyeing.zoom * gap / Math.max(g, 1), .7, 2); gap = g; return; }
+    const k = 3.6 / Math.min(page.w, page.h * 1.6); eyeing.turn -= (n[0] - o[0]) * k; eyeing.turn -= Math.round(eyeing.turn / 6.28319) * 6.28319; eyeing.lift = clamp(eyeing.lift + (n[1] - o[1]) * k * .7, -.36, .85); });
+  const off = e => { if (!pts.delete(e.pointerId)) return; gap = 0; eyeing.held = pts.size > 0; eyeing.rest = 0; store.set('zoom', eyeing.zoom.toFixed(2)); }; for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, off);
+  canvas.addEventListener('wheel', e => { if (S.mode === 'drive' && S.cam === 0) { eyeing.zoom = clamp(eyeing.zoom * Math.exp(e.deltaY * .001), .7, 2); store.set('zoom', eyeing.zoom.toFixed(2)); e.preventDefault(); } }, { passive: false }); }
+const headP = [0, 0, 0], headV = [0, 0, 0], eye0 = new THREE.Vector3(.36, .75, .1), UP = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(0, 1, 0); let gaze = 0;
 let lowSide = 1, chase = null, shake = 0, roll = 0, swoop = null; const dir = new THREE.Vector3(), want = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), aim2 = new THREE.Vector3(), base = new THREE.Vector3(), keepPos = new THREE.Vector3();
 function view(dt, v) {
   const tall = camera.aspect < 1, sp = v.speed, ease = k => chase ? 1 - Math.exp(-k * dt) : 1; let fov = 58, up = 0;
   if (S.mode === 'menu') { S.orbit += dt * .12; const r = tall ? 8.6 : page.h < 480 ? 11 : 6.4; want.set(Math.sin(S.orbit) * r, 1.5, Math.cos(S.orbit) * r).add(v.p); aim.copy(v.p); aim.y += tall ? -.2 : .15; camera.position.copy(want); look.copy(aim); fov = 42; chase = null; }
   else {
     dir.set(0, 0, 1).applyQuaternion(v.q); dir.y = 0; dir.normalize(); if (sp > 3 && v.v.dot(dir) > 0) { aim.copy(v.v).setY(0).normalize(); dir.lerp(aim, .62 * clamp((sp - 3) / 6, 0, 1)).normalize(); }   // follow travel, not the nose
-    if (S.cam === 0) { const G = v.g, k = Math.min(1, dt * 5); feel.z += (clamp(G.z, -11, 9) - feel.z) * k; feel.x += (clamp(G.x, -9, 9) - feel.x) * k; feel.y += (clamp(v.w.y, -1.6, 1.6) - feel.y) * Math.min(1, dt * 3.5);
-      // the camera has weight too: it is left behind when the car pulls away, runs up on it under braking and looks into the bend
-      const r = 5.6 + sp * .03 + clamp(feel.z * .085, -.55, .65) + (tall ? 1.4 : 0); want.copy(v.p).addScaledVector(dir, -r); want.y += 2.75 + (tall ? .5 : 0); aim.copy(v.p).addScaledVector(dir, 2.6); aim.y += .55; aim.x += dir.z * feel.y * 1.1; aim.z -= dir.x * feel.y * 1.1; want.x -= dir.z * feel.x * .035; want.z += dir.x * feel.x * .035; fov = 57 + clamp(sp, 0, 40) * .55 + clamp(feel.z * .8, -4, 5); }
+    if (S.cam === 0) {
+      // The chase camera is bolted to the car: it never trails behind. Only its heading turns, quickly, and it leads into the bend. Drag to look around, pinch to zoom.
+      const gx = Math.atan2(dir.x, dir.z), k = chase ? 1 - Math.exp(-dt * 11) : 1; let want0 = gx + clamp(v.w.y, -1.4, 1.4) * .10; let d0 = want0 - eyeing.yaw; d0 -= Math.round(d0 / 6.28319) * 6.28319; eyeing.yaw += d0 * k;
+      const ky = chase ? 1 - Math.exp(-dt * 13) : 1; eyeing.y += (v.p.y - eyeing.y) * ky;      // small bumps stay in the car, not in the picture
+      if (!eyeing.held && (eyeing.rest += dt) > 1.6 && sp > 1.5) { const b = Math.exp(-dt * 3.2); eyeing.turn *= b; eyeing.lift *= b; }
+      const a = eyeing.yaw + eyeing.turn, r = (6.1 + clamp(v.g.z, -8, 6) * .022 + (tall ? 1.4 : 0)) * eyeing.zoom, tip = clamp(.40 + eyeing.lift, .04, 1.25), sx = Math.sin(a), sz = Math.cos(a), away = clamp(1 - Math.abs(eyeing.turn) * .9, 0, 1) * clamp(1 - Math.abs(eyeing.lift) * 1.2, 0, 1), base0 = eyeing.y + .35;
+      want.set(v.p.x - sx * r * Math.cos(tip), base0 + r * Math.sin(tip) + (tall ? .5 : 0), v.p.z - sz * r * Math.cos(tip)); aim.set(v.p.x + sx * 2.6 * away, base0 + .22, v.p.z + sz * 2.6 * away); fov = 58 + clamp(sp, 0, 40) * .38; }
     else if (S.cam === 1) { want.copy(v.p).addScaledVector(dir, -2.4); { const s = lowSide += ((v.beta > .12 ? -1 : v.beta < -.12 ? 1 : Math.sign(lowSide) || 1) - lowSide) * Math.min(1, dt * 2.5); want.x += dir.z * 4.2 * s; want.z -= dir.x * 4.2 * s; } want.y += .35; aim.copy(v.p); aim.y -= .1; fov = 62; }
     else if (S.cam === 2) {
       // The driver's head: pushed by the car's accelerations, turned into the corner, fighting the bumps
@@ -187,11 +199,11 @@ function view(dt, v) {
       gaze += (clamp(v.steer * .55 + v.beta * .62, -.75, .75) - gaze) * Math.min(1, dt * 5);
       want.set(e.x + headP[0], e.y + headP[1], e.z + headP[2]).applyQuaternion(v.q).add(v.p); aim.set(e.x + headP[0] + Math.sin(gaze) * 12, e.y - .9 + headP[1] * 14, e.z + Math.cos(gaze) * 12).applyQuaternion(v.q).add(v.p); camUp.set(0, 1, 0).applyQuaternion(v.q).lerp(UP, .35).normalize(); fov = tall ? 66 : 68; }
     else { want.set(v.p.x, v.p.y + (tall ? 85 : 62), v.p.z - 14); aim.copy(v.p); fov = 52; }
-    if (S.cam === 2) { camera.position.copy(want); look.copy(aim); } else { camera.position.lerp(want, ease(S.cam === 3 ? 4 : 7)); look.lerp(aim, ease(11)); if (S.cam !== 3) { const d = camera.position.distanceTo(v.p); if (d > 11) camera.position.lerpVectors(v.p, camera.position, 11 / d); } }
+    if (S.cam === 2 || S.cam === 0) { camera.position.copy(want); look.copy(aim); } else { camera.position.lerp(want, ease(S.cam === 3 ? 8 : 14)); look.lerp(aim, ease(18)); if (S.cam !== 3) { const d = camera.position.distanceTo(v.p); if (d > 11) camera.position.lerpVectors(v.p, camera.position, 11 / d); } }
     if (intro > 0 && S.cam < 2) { intro = Math.max(0, intro - dt / 2.4); const k = intro * intro * (3 - 2 * intro), a = k * 2.5, dx = camera.position.x - v.p.x, dz = camera.position.z - v.p.z, cs = Math.cos(a), sn = Math.sin(a), s = 1 - .3 * k; want.set(v.p.x + (dx * cs - dz * sn) * s, lerp(camera.position.y, v.p.y + .35, k), v.p.z + (dx * sn + dz * cs) * s); swoop = want; } else swoop = null;
     let rough = 0; for (const w of v.wheels) if (w.on) rough += Math.abs(w.vh); rough = Math.min(1, rough * .16);      // what the wheels go through reaches the picture
-    roll += ((S.cam < 2 ? clamp(v.beta, -.8, .8) * .055 * clamp(sp / 15, 0, 1) + feel.x * .0022 : 0) - roll) * Math.min(1, dt * 3);
-    chase = true; shake = Math.max(0, shake - dt * 2.2); const b = S.cam === 3 ? 0 : S.cam === 2 ? shake * .05 : (v.grounded ? sp * .0004 + rough * .009 * clamp(sp / 8, 0, 1) : 0) + shake * .12; up = b;
+    roll += ((S.cam === 1 ? clamp(v.beta, -.8, .8) * .055 * clamp(sp / 15, 0, 1) : 0) - roll) * Math.min(1, dt * 3);
+    chase = true; shake = Math.max(0, shake - dt * 2.2); const b = S.cam === 3 ? 0 : S.cam === 0 ? shake * .06 : S.cam === 2 ? shake * .05 : (v.grounded ? sp * .0004 + rough * .009 * clamp(sp / 8, 0, 1) : 0) + shake * .12; up = b;
   }
   if (S.mode === 'menu' || S.cam < 2) { const g = heightFast(camera.position.x, camera.position.z) + (S.cam === 1 ? .35 : .6); if (camera.position.y < g) camera.position.y = g; }
   const keep = swoop && keepPos.copy(camera.position); if (swoop) { camera.position.copy(swoop); camera.position.y = Math.max(camera.position.y, heightFast(swoop.x, swoop.z) + .4); look.copy(v.p); }
@@ -199,7 +211,7 @@ function view(dt, v) {
   camera.lookAt(look); if (S.mode === 'drive') camera.rotateZ(roll); if (up) { camera.rotateX(Math.sin(time * 47) * up * .5); camera.rotateZ(Math.sin(time * 39 + 1) * up * .5); }
   fov = tall ? Math.min(82, fov * 1.22) : fov; if (Math.abs(camera.fov - fov) > .05) { camera.fov = lerp(camera.fov, fov, S.mode === 'menu' ? 1 : Math.min(1, dt * 5)); camera.updateProjectionMatrix(); }
   { const q = lens ? lens.uniforms : cine ? cine.fin.uniforms : null; if (q) { aim2.set(0, 0, -1).applyQuaternion(camera.quaternion); q.uTime.value = time % 100; q.uHit.value = shake; q.uHeat.value = S.cam === 3 && S.mode === 'drive' ? 0 : cine ? cine.heat ?? 0 : .5; q.uHorizon.value = .5 - Math.tan(Math.asin(clamp(aim2.y, -.99, .99))) / (2 * Math.tan(camera.fov * Math.PI / 360)); } }
-  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = clamp((seat ? .0055 : FAST ? .0105 : .0145) / Math.max(dt, 1 / 144), .12, 1.4); } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
+  { const seat = S.mode === 'drive' && S.cam === 2; if (cine) { cine.fin.uniforms.uAoK.value = seat ? .4 : 1; cine.fin.uniforms.uShut.value = S.blur === 'off' || S.mode !== 'drive' ? 0 : clamp((seat ? .0055 : .0095) / Math.max(dt, 1 / 144), .08, 1); } scene.environmentIntensity = NOW.env * (seat ? night ? 2 : 1.35 : 1); }
   cine?.glow(props.glows || [], camera.position, night, time);
   return keep;
 }
@@ -208,12 +220,12 @@ function view(dt, v) {
 const draw = () => { terrain.userData.see(camera, vehicles[0].p.y); composer ? composer.render() : cine ? cine.render(null) : renderer.render(scene, camera); };
 let last = 0, slow = 0, fast = 0, avg = 16, skip = 0, settleT = 3; const top = ratio; if (LITE) { ratio = Math.min(ratio, 1.15); }
 // Frame rate comes first, in this order: a little sharpness, then slow effects every other frame, then a steady 30 pictures a second, then more sharpness.
-// Tablets: detail comes first. The picture is drawn at nearly the full sharpness of the screen and the frame rate gives way: 60 a second only if that costs
-// nothing, else a steady 30. Sharpness is touched last, a little at a time, and never goes back to a soft picture.
-const LEAST = .62; let cap = 1, calm = 0; function tuneFast(ms) {
-  if ((settleT -= ms / 1000) > 0) return; avg += (Math.min(ms, 120) - avg) * .06; calm += ms / 1000; const to = (s, wait = 1) => { cine.scale = s; resize(); settleT = wait; calm = 0; slow = 0; }, sc = cine.scale;
-  if (avg > (pace === 2 ? 45 : 18.9)) { if (++slow < 40) return; if (pace === 1) { pace = 2; avg = 33; settleT = 1.5; slow = 0; calm = 0; } else if (sc > LEAST + .01) { cap = Math.min(cap, sc - .01); to(Math.max(LEAST, sc - .06)); avg = 40; } }
-  else { slow = 0; if (calm > 8 && avg < (pace === 2 ? 35.5 : 17.6) && sc + .06 <= Math.min(cap, 1) + 1e-6) to(sc + .06, 1); }
+// Tablets: a steady rhythm comes first, then as much sharpness as fits in it. 60 a second if that is easy, else a firm 30. When frames run late the
+// size of the next ones is worked out from how late they are, so it takes half a second, not many small steps; it creeps back up while there is room.
+const LEAST = .50; let cap = 1, calm = 0; function tuneFast(ms) {
+  if ((settleT -= ms / 1000) > 0) return; avg += (Math.min(ms, 150) - avg) * .12; calm += ms / 1000; const sc = cine.scale, to = (s, wait = .35) => { cine.scale = s; resize(); settleT = wait; calm = 0; slow = 0; };
+  if (avg > (pace === 2 ? 36.5 : 19)) { if (++slow < 9) return; if (pace === 1) { pace = 2; avg = 33; settleT = .5; slow = 0; calm = 0; } else if (sc > LEAST + .005) { cap = Math.min(cap, sc - .01); to(Math.max(LEAST, sc * clamp(Math.sqrt(31 / avg), .72, .95))); avg = 33; } }
+  else { slow = 0; if (calm > 7 && avg < (pace === 2 ? 34.5 : 17.4) && sc + .05 <= Math.min(cap, 1) + 1e-6) to(sc + .05); }
 }
 function tune(ms) {
   if (FAST && cine) return tuneFast(ms);

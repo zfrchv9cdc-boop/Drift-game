@@ -91,6 +91,8 @@ const TEMPLATE = `
       <div class="seg" role="group" aria-labelledby="lblDetail"><button type="button" class="btn" data-quality="low" aria-pressed="false">Low</button><button type="button" class="btn" data-quality="high" aria-pressed="false">High</button></div></div>
     <div class="field"><span class="label" id="lblDrive">Driving</span>
       <div class="seg" role="group" aria-labelledby="lblDrive">${ASSIST.map(([k, n]) => `<button type="button" class="btn" data-assist="${k}" aria-pressed="false">${n}</button>`).join('')}</div></div>
+    <div class="field"><span class="label" id="lblBlur">Motion blur</span>
+      <div class="seg" role="group" aria-labelledby="lblBlur"><button type="button" class="btn" data-blur="off" aria-pressed="false">Off</button><button type="button" class="btn" data-blur="on" aria-pressed="false">On</button></div></div>
     <div class="play">${PLAYS.map(([k, n]) => `<button type="button" class="btn primary" data-play="${k}">${n}</button>`).join('')}</div>
     <div class="actions"><button type="button" class="btn" data-act="resume" id="resume">Resume</button><button type="button" class="btn" data-act="clear" id="clear">Fresh snowfall</button></div>
     <p class="best">Best drift <b id="best">0</b></p>
@@ -146,7 +148,7 @@ export class Hud {
   constructor(handlers = {}) {
     this.h = handlers;
     this.coarse = matchMedia('(pointer: coarse)').matches;
-    this.car = CAR_KEYS[0]; this.hour = 10; this.flow = false; this.weather = 'auto'; this.quality = 'high'; this.assist = 'assisted';
+    this.car = CAR_KEYS[0]; this.hour = 10; this.flow = false; this.weather = 'auto'; this.quality = 'high'; this.assist = 'assisted'; this.blur = 'on';
     this.inGame = false; this.best = 0; this.muted = false; this.bigOpen = false;
     this.cache = {}; this.lastRaceState = null; this.goUntil = 0; this.toastTimer = 0; this.surfTimer = 0; this.wordTimer = 0;
     this.tiles = new Map(); this.sites = new Map(); this.strokes = []; this.budget = 0; this.frame = 0;
@@ -180,6 +182,7 @@ export class Hud {
       if (d.weather) return this.pick('weather', d.weather);
       if (d.quality) return this.pick('quality', d.quality);
       if (d.assist) return this.pick('assist', d.assist);
+      if (d.blur) return this.pick('blur', d.blur);
       if (d.play) return this.play(d.play);
       switch (d.act) {
         case 'resume': this.hideMenu(); this.h.onResume?.(); break;
@@ -220,6 +223,7 @@ export class Hud {
     for (const b of this.root.querySelectorAll('[data-car]')) b.setAttribute('aria-pressed', String(b.dataset.car === this.car));
     for (const b of this.root.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', String(b.dataset.weather === this.weather));
     for (const b of this.root.querySelectorAll('[data-quality]')) b.setAttribute('aria-pressed', String(b.dataset.quality === this.quality));
+    for (const b of this.root.querySelectorAll('[data-blur]')) b.setAttribute('aria-pressed', String(b.dataset.blur === this.blur));
     for (const b of this.root.querySelectorAll('[data-assist]')) b.setAttribute('aria-pressed', String(b.dataset.assist === this.assist));
     this.el.flow.setAttribute('aria-pressed', String(this.flow));
   }
@@ -238,7 +242,7 @@ export class Hud {
   }
 
   openMenu(inGame) {
-    this.showMenu({ car: this.car, hour: this.hour, flow: this.flow, weather: this.weather, quality: this.quality, assist: this.assist, inGame, best: this.best });
+    this.showMenu({ car: this.car, hour: this.hour, flow: this.flow, weather: this.weather, quality: this.quality, assist: this.assist, blur: this.blur, inGame, best: this.best });
     this.h.onMenu?.();
   }
 
@@ -249,6 +253,7 @@ export class Hud {
     if (state.weather) this.weather = state.weather;
     if (state.quality) this.quality = state.quality;
     if (state.assist) this.assist = state.assist;
+    if (state.blur) this.blur = state.blur;
     this.inGame = !!state.inGame;
     if (state.best !== undefined) this.best = state.best;
     this.el.best.textContent = fmtInt(this.best);

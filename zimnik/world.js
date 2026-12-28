@@ -70,11 +70,11 @@ THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fra
   uniform float uFrame; float ign(vec2 p){ p+=5.588238*uFrame; return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
   float pcss(sampler2D m, vec2 size, vec2 uv, float z, float rad){
     float rot=ign(gl_FragCoord.xy)*6.2832, sum=0., cnt=0.; 
-    for(int i=0;i<${LITE ? 5 : FAST ? 6 : 8};i++){ float r=sqrt((float(i)+.5)/${LITE ? '5' : FAST ? '6' : '8'}.), a=float(i)*2.39996+rot; float d=unpackRGBAToDepth(texture2D(m,uv+r*.012*rad*vec2(cos(a),sin(a)))); if(d<z){sum+=d;cnt+=1.;} }
+    for(int i=0;i<${LITE || FAST ? 5 : 8};i++){ float r=sqrt((float(i)+.5)/${LITE || FAST ? '5' : '8'}.), a=float(i)*2.39996+rot; float d=unpackRGBAToDepth(texture2D(m,uv+r*.012*rad*vec2(cos(a),sin(a)))); if(d<z){sum+=d;cnt+=1.;} }
     if(cnt<.5) return 1.;
     float pen=clamp((z-sum/cnt)*.60*rad,1.6/size.x,.026*rad), s=0.;
-    for(int i=0;i<${FAST ? 14 : LITE ? 12 : 18};i++){ float r=sqrt((float(i)+.5)/${FAST ? '14' : LITE ? '12' : '18'}.), a=float(i)*2.39996+rot; s+=texture2DCompare(m,uv+r*pen*vec2(cos(a),sin(a)),z); }
-    return s/${FAST ? '14' : LITE ? '12' : '18'}.;
+    for(int i=0;i<${FAST ? 9 : LITE ? 12 : 18};i++){ float r=sqrt((float(i)+.5)/${FAST ? '9' : LITE ? '12' : '18'}.), a=float(i)*2.39996+rot; s+=texture2DCompare(m,uv+r*pen*vec2(cos(a),sin(a)),z); }
+    return s/${FAST ? '9' : LITE ? '12' : '18'}.;
   }
   float getShadow(`)
   .replace('#if defined( SHADOWMAP_TYPE_PCF )', '#if defined( SHADOWMAP_TYPE_PCF )\nshadow=pcss(shadowMap,shadowMapSize,shadowCoord.xy,shadowCoord.z,shadowRadius);\n#elif defined( SHADOWMAP_TYPE_OLD )');
@@ -213,7 +213,7 @@ export function makeTerrain(cells) {
       if(uPbrK>0.&&dist<${LITE ? '12.' : '30.'}&&W[2]<.9&&flat0<.99){ float D=0.; for(int i=0;i<5;i++) D+=W[i]*DEEP[i]; D*=1.-smoothstep(${LITE ? '7.,12.' : '18.,30.'},dist);
         ${FAST ? `float pl=.5*log2(max(length(wdx),1e-7)*max(length(wdy),1e-7))+10.;\n        #define PL(L,S,P) textureLod(uPbr,vec3((P)/(S),float(L)),max(0.,pl-log2(S)))\n        #define PH(q) ((W[0]>.03?W[0]*PL(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PL(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PL(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PL(4,TILE[4],q).a:0.)` : `#define PH(q) ((W[0]>.03?W[0]*PT(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PT(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PT(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PT(4,TILE[4],q).a:0.)`}+W[2]*.5)
         vec2 ray=-V.xz/max(V.y,.2)*D, px0=dFx, px1=dFy; float pr=length(vec2(dot(ray,px0)/dot(px0,px0),dot(ray,px1)/dot(px1,px1)));      // how many pixels the relief can shift anything: that is all the steps worth taking
-        if(pr>.6){ float a0=0., a1=1., cnt=${LITE ? '6.' : 'floor(mix(' + (FAST ? '22.,10.' : '24.,10.') + ',clamp(V.y*1.4,0.,1.)))'};
+        if(pr>.6){ float a0=0., a1=1., cnt=${LITE ? '6.' : 'floor(mix(' + (FAST ? '14.,7.' : '24.,10.') + ',clamp(V.y*1.4,0.,1.)))'};
         cnt=min(cnt,ceil(pr*1.3)+2.);
         for(float q=0.;q<=cnt;q++){ float t=q/cnt; if(t>=1.-PH(w+ray*(t-.5))){ a1=t; break; } a0=t; }
         ${LITE ? '' : 'for(int q=0;q<4;q++){ if((a1-a0)*pr<.2) break; float t=(a0+a1)*.5; if(t>=1.-PH(w+ray*(t-.5))) a1=t; else a0=t; }'}

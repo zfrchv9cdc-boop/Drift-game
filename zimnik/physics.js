@@ -38,7 +38,7 @@ export class Vehicle {
     // The faster you go, the less lock the tyres can use. In assisted mode the end of the wheel's travel is the point of most grip, never beyond it.
     const A1 = this.assist, full = lerp(.60, .27, clamp(sp / 34, 0, 1)); let gE = 0, sE = 0; for (const w of this.wheels) { gE += w.mu * .25; sE += w.soft * .25; } this.gE += (gE - this.gE) * Math.min(1, dt * 5); this.sE += (sE - this.sE) * Math.min(1, dt * 5);
     const lock = this.lockNow = A1 ? Math.min(full, Math.atan(2 * s.wb * this.gE * G * .95 / Math.max(sp * sp, 1)) + lerp(.10, .25, this.sE)) : full, self = clamp(this.beta, -.75, .75) * clamp(sp / 8, 0, 1) * (inp.free ? .9 : A1 ? .72 : .32), want = clamp(inp.steer * lock + self, -.70, .70);
-    const back = Math.sign(want - this.steer) === Math.sign(this.beta) && Math.abs(this.beta) > .06 ? 2.2 : Math.abs(want) < Math.abs(this.steer) ? 1.5 : 1, sr = (A1 ? lock / lerp(.40, .58, clamp(sp / 18, 0, 1)) : lerp(1.8, .8, clamp(sp / 22, 0, 1))) * back; this.steer += clamp(want - this.steer, -sr * dt, sr * dt);   // a heavy wheel, slower with speed; quicker to unwind and quickest to catch a slide
+    const back = Math.sign(want - this.steer) === Math.sign(this.beta) && Math.abs(this.beta) > .06 ? 2.2 : Math.abs(want) < Math.abs(this.steer) ? 1.5 : 1, sr = (A1 ? lock / lerp(.22, .32, clamp(sp / 18, 0, 1)) : lerp(1.8, .8, clamp(sp / 22, 0, 1))) * back; this.steer += clamp(want - this.steer, -sr * dt, sr * dt);   // a heavy wheel, slower with speed; quicker to unwind and quickest to catch a slide
     // Pedals. Reverse needs the car stopped and the brake held a moment, like moving a lever.
     let th = inp.throttle, br = inp.brake; const still = Math.abs(vf) < .9;
     if (!this.rev) { this.wait = still && br > .3 && th < .1 && !inp.hand ? this.wait + dt : 0; if (this.wait > .35) { this.rev = true; this.wait = 0; } }
@@ -62,7 +62,7 @@ export class Vehicle {
     this.we = clamp(this.we + dt * (te - tc) / IE, 40, 790);
     // Four driven wheels. Open-ish differentials send power to whatever spins; the lock ties all four together.
     // the converter multiplies torque while the car is still catching up with the engine: a strong, clean launch
-    const drive = tc * ratio * (1 + (tc > 0 && !this.low ? .40 * clamp(1 - Math.abs(wg) / Math.max(this.we, 1), 0, 1) : 0)), w0 = this.wheels, L = this.lock, tie = (d, k, cap) => clamp(d * k, -cap, cap);
+    const drive = tc * ratio * (1 + (tc > 0 && !this.low ? .85 * clamp(1 - Math.abs(wg) / Math.max(this.we, 1), 0, 1) : 0)), w0 = this.wheels, L = this.lock, tie = (d, k, cap) => clamp(d * k, -cap, cap);
     const c2 = tie((w0[2].om + w0[3].om) - (w0[0].om + w0[1].om), L ? 260 : 45, L ? 9000 : 350 + .15 * Math.abs(drive)), tF = drive * .5 + c2, tR = drive * .5 - c2;
     const eF = tie(w0[0].om - w0[1].om, L ? 330 : 30, L ? 9000 : 60 + .10 * Math.abs(tF)), eR = tie(w0[2].om - w0[3].om, L ? 330 : 45, L ? 9000 : 90 + .22 * Math.abs(tR));
     w0[0].dT = tF / 2 - eF; w0[1].dT = tF / 2 + eF; w0[2].dT = tR / 2 - eR; w0[3].dT = tR / 2 + eR;

@@ -186,7 +186,7 @@ export class Touch {
     this.grab(el, e => { const b = boxOf(el); cx = b.left + b.width / 2; cy = b.top + b.height / 2; last = at(e); this.state.free = false; },
       e => { { const q = touchAt(e); if (Math.hypot(q.x - cx, q.y - cy) < 16) return; } const a = at(e); let d = a - last; if (d > 180) d -= 360; if (d < -180) d += 360; last = a; this.angle = clamp(this.angle + d, -LOCK, LOCK); this.turn(); }, () => { this.state.free = true; });
   }
-  turn() { const k = this.angle / LOCK; { const m = Math.abs(k); this.state.steer = -Math.sign(k) * m * (1.42 - .42 * m); } this.rim.style.transform = `rotate(${this.angle.toFixed(1)}deg)`; }
+  turn() { const k = this.angle / LOCK; { const m = Math.abs(k); this.state.steer = -Math.sign(k) * m * (1.8 - .8 * m); } this.rim.style.transform = `rotate(${this.angle.toFixed(1)}deg)`; }
   // Pedals are analogue: touching half-presses, sliding the finger up presses harder, down eases off.
   // A pressed pedal tilts and sinks in perspective, and its contact shadow softens.
   pedal(el, key) {
@@ -200,7 +200,7 @@ export class Touch {
   }
   lever(el) { const art = el.querySelector('svg'), set = v => { this.state.hand = v; art.style.transform = v ? 'rotate(-24deg)' : ''; }; this.grab(el, () => { set(true); navigator.vibrate?.(14); }, () => {}, () => set(false)); }
   // Called every frame. With no hand on it, the wheel spins with the front tyres and the slide.
-  follow(dt, front, speed) { if (this.el.hidden || !this.state.free) return; const m = Math.min(1, Math.abs(front)), goal = -Math.sign(front) * (1.42 - Math.sqrt(1.42 * 1.42 - 1.68 * m)) / .84 * LOCK * Math.min(1, speed / 4), a = this.angle + (goal - this.angle) * Math.min(1, dt * (4 + speed * .25)); if (Math.abs(a - this.angle) > .05 || this.state.steer) { this.angle = a; this.rim.style.transform = `rotate(${a.toFixed(1)}deg)`; } this.state.steer = 0; }
+  follow(dt, front, speed) { if (this.el.hidden || !this.state.free) return; const m = Math.min(1, Math.abs(front)), goal = -Math.sign(front) * (1.8 - Math.sqrt(1.8 * 1.8 - 3.2 * m)) / 1.6 * LOCK * Math.min(1, speed / 4), a = this.angle + (goal - this.angle) * Math.min(1, dt * (9 + speed * .3)); if (Math.abs(a - this.angle) > .05 || this.state.steer) { this.angle = a; this.rim.style.transform = `rotate(${a.toFixed(1)}deg)`; } this.state.steer = 0; }
   release() { this.ends.forEach(f => f()); this.angle = 0; this.turn(); }
   show(on) { this.el.hidden = !on; if (!on) this.release(); }
 }
