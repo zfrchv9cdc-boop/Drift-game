@@ -21,7 +21,7 @@ const GEARS = [3.6, 2.2, 1.5, 1.12, .88], REV = 3.6, LOW = 2.6, IW = 2.6, IDLE =
 export class Vehicle {
   constructor(spec) {
     this.s = spec; this.p = V(); this.q = new THREE.Quaternion(); this.v = V(); this.w = V(); this.gear = 0; this.rpm = 900; this.steer = 0; this.shift = 0; this.flip = 0; this.hit = 0; this.beta = 0; this.speed = 0; this.boundary = false;
-    this.we = IDLE; this.rev = this.auto = false; this.wait = 0; this.assist = 1; this.sel = 1; this.park = false; this.manual = false; this.lowWant = this.lockWant = false; this.xfer = this.dog = this.cut = this.fill = this.kr = this.clunk = this.kick = 0; this.braking = false; this.g = V(); this.surface = 0; this.clutch = 0; this.pv = V(); this.sf = { type: 0, grip: 1, soft: 1, rough: 0 };
+    this.we = IDLE; this.rev = this.auto = false; this.wait = 0; this.assist = 1; this.sel = 1; this.park = false; this.manual = false; this.heat = this.pedal = 0; this.lowWant = this.lockWant = false; this.xfer = this.dog = this.cut = this.fill = this.kr = this.clunk = this.kick = 0; this.braking = false; this.g = V(); this.surface = 0; this.clutch = 0; this.pv = V(); this.sf = { type: 0, grip: 1, soft: 1, rough: 0 };
     const m = spec.mass, L = spec.len, W = 1.8, h = 1.25; this.I = new THREE.Vector3(m / 12 * (L * L + h * h), m / 12 * (L * L + W * W) * 1.05, m / 12 * (W * W + h * h) * 1.25);
     // double wishbones: every wheel rides on its own spring, damper and moving mass; only the anti-roll bar links left and right
     const S = spec.susp, q4 = m / 4, ax = (k, zb, zr, arb, i) => ({ k, c0: REST - q4 * G / k, cb: 2 * zb * Math.sqrt(k * q4), cr: 2 * zr * Math.sqrt(k * q4), arb, m: spec.axle * .42, w: [i, i + 1] });
@@ -61,7 +61,7 @@ export class Vehicle {
     if (this.sel > 0 && !this.rev) { const road = Math.max(Math.abs(vf), 1) / s.R * 9.55 * s.final * LO, up = this.gear + 1, at = g => road * GEARS[g];
       if (this.manual) { if (this.shift < 0 && this.gear < 4 && rpm > red * 1.02 && at(this.gear) > red) { this.gear++; this.shift = .2; } else if (this.shift < 0 && this.gear > 0 && at(this.gear) < 750) { this.gear--; this.shift = .2; } }
       else if (this.shift < -.4 && !this.xfer) { // uphill it holds the gear and drops one sooner, downhill off the gas it lets the engine do the braking
-        const top = lerp(.44, .93, th) * red * (1 + .5 * Math.max(0, hill)) + (hill < -.07 && th < .1 ? 1100 : 0), low = lerp(.20, .46, th) * red * (1 + 1.2 * Math.max(0, hill)) + (hill < -.07 && th < .1 ? 900 : 0);
+        const top = lerp(.44, .93, th) * red * (1 + .5 * Math.max(0, hill)) + (hill < -.07 && th < .1 ? (this.low ? 1100 : -500) : 0), low = lerp(.20, .46, th) * red * (1 + 1.2 * Math.max(0, hill)) + (hill < -.07 && th < .1 ? (this.low ? 900 : 0) : 0);
         if (this.gear < 4 && rpm > top && at(up) > low * 1.12) { this.gear++; this.shift = .20; } else if (this.gear > 0 && at(this.gear) < low && at(this.gear - 1) < red * .93) { this.gear--; this.shift = .16; } } }
     // traction control holds the wheels where they push hardest; it steps aside in low range or with the locks in
     let pull = this.low ? th * (.45 + .55 * th) : th; if (A1 && !this.low && !this.lock) { const spin = Math.abs(om * s.R) - Math.abs(vf), lim = (lerp(1.3, 2.6, this.sE) + lerp(.13, .30, this.sE) * Math.abs(vf)) * (1 + 1.2 * clamp(Math.abs(this.beta) * 4, 0, 1)); if (spin > lim) pull *= Math.max(.18, 1 - (spin - lim) / 4); }
@@ -80,6 +80,9 @@ export class Vehicle {
     F.set(0, -s.mass * G, 0).addScaledVector(this.v, -s.drag * sp).addScaledVector(up, -.28 * sp * sp); T.set(0, 0, 0);
     // stability control, as fitted to real cars: when the car turns more or less than the wheels ask, one brake is pinched. Assisted mode only.
     this.esc = 0; let esc = -1; if (A1 && sp > 5 && vf > 3 && !inp.hand) { const ask = clamp(vf * Math.tan(this.steer) / (2 * s.wb), -7 / vf, 7 / vf), e = this.w.dot(up) - ask, lim = .22 + .5 * clamp((sp - 5) / 20, 0, 1) * 0 + .10; if (Math.abs(e) > lim) { const over = Math.sign(e) === Math.sign(this.w.dot(up) || 1); this.esc = clamp((Math.abs(e) - lim) * 1.6, 0, 1); esc = over ? (e > 0 ? 1 : 0) : (ask > 0 ? 2 : 3); } }
+    // Weight on a slope. Pointing downhill the load pushes the car through soft ground instead of being held by it, so it gathers speed and wants to run on.
+    // The brakes take a moment to bite, and turn all that weight into heat: ride them down a long hill and they fade. Low range or a low gear holds it instead
+    this.pedal += clamp(br - this.pedal, -dt * 9, dt * 4.5); const bite = this.pedal * (1 - .5 * clamp((this.heat - .55) / .45, 0, 1)), fall = clamp(-fw.y * Math.sign(vf || 1) / .14, 0, 1); let work = 0;
     let onG = 0; const Wst = s.mass * G / 4, WAT = W.WATER ?? -99;
     // 1. where the ground is under each wheel, how far the tyre is squashed, and the forces at the contact
     for (const w of this.wheels) {
@@ -89,7 +92,7 @@ export class Vehicle {
       const un = Math.max(.25, up.dot(n)), d = (a.y - h) * n.y / un, del = s.rest + s.R - d - w.comp, rate = clamp((del - w.del) / dt, -5, 5); w.del = del;
       w.st = w.front ? this.steer + this.kick : 0; if (w.front && Math.abs(this.steer) > .02) { const t = Math.tan(this.steer), k = 2 * s.wb; w.st = Math.atan(t / (1 - t * w.x / k)) + this.kick; }      // Ackermann: the inner wheel turns tighter
       vp.copy(this.w).cross(r).add(this.v); w.gv.copy(vp);
-      const dT = w.dT, vr = vp.dot(fw); let bT = br * s.mass * 1.2 * (w.front ? 1.25 : .75) + 6; if (A1 && br > .05 && Math.abs(vr) > 2.5 && Math.abs(w.om * s.R) < Math.abs(vr) * .6) bT *= .2; if (inp.hand && !w.front) bT += 3400; if (this.park) bT += 5200; if (esc >= 0 && this.wheels[esc] === w) bT += this.esc * 1500;
+      const dT = w.dT, vr = vp.dot(fw); let bT = bite * s.mass * 1.2 * (w.front ? 1.25 : .75) + 6; if (A1 && br > .05 && Math.abs(vr) > 2.5 && Math.abs(w.om * s.R) < Math.abs(vr) * .6) bT *= .2; if (inp.hand && !w.front) bT += 3400; if (this.park) bT += 5200; if (esc >= 0 && this.wheels[esc] === w) bT += this.esc * 1500;
       const I = IW;
       if (del <= 0) { w.on = false; w.Fz = 0; w.Fy = w.Fx = 0; w.slip = 0; w.sink = Math.max(0, w.sink - dt * .4); w.om += dT / I * dt; w.om -= clamp(w.om, -bT / I * dt, bT / I * dt); w.om = clamp(w.om, -220, 220); w.spin += w.om * dt; continue; }
       onG++; w.on = true; const Fz = clamp(KT * del + (del > .12 ? 5e5 * (del - .12) : 0) + CT * rate, 0, Wst * 7); w.Fz = Fz;
@@ -101,14 +104,15 @@ export class Vehicle {
       const mu = s.mu * sf.grip * (1 + .16 * old * sf.soft) * (w.front ? s.bal : s.rear) * (1.10 - .10 * Math.min(2.5, lf2)), g = k < 1 ? k * (2 - k) : 1 - lerp(.22, .10, sf.soft) * Math.min(1, (k - 1) / 2.5);
       const Fx = mu * Fz * g * kx / k; let Fy = mu * Fz * g * ky / k; Fy += Fz * (.10 * sf.soft + 1.5 * w.sink * soft) * clamp(sy / 5, -1, 1);          // ruts and banks hold the wheel sideways
       const Kx = mu * Fz * 2 / (den * peak) * s.R * s.R, imp = 1 + dt * Kx / I;
-      w.om += dt * (dT - Fx * s.R) / I / imp; const b = bT / I * dt; w.om -= clamp(w.om, -b, b); w.om = clamp(w.om, -260, 260); w.spin += w.om * dt; w.slip = Math.hypot(sx, sy);
+      w.om += dt * (dT - Fx * s.R) / I / imp; const b = bT / I * dt; if (bite > .02) work += Math.min(bT * Math.abs(w.om), Math.abs(Fx * vx)); w.om -= clamp(w.om, -b, b); w.om = clamp(w.om, -260, 260); w.spin += w.om * dt; w.slip = Math.hypot(sx, sy);
       w.sv.copy(wf).multiplyScalar(-sx).addScaledVector(wl, -sy);
       // Sinking: load and wheelspin press the tyre down, speed lets it float, packed ruts carry better
       const av = Math.abs(vx); w.dig = clamp(w.dig + dt * (soft * clamp((w.slip - 2.5) / 9, 0, 1) * clamp(1 - av / 3.5, 0, 1) * (A1 ? .05 : .10) - av * .025), 0, sf.type === 1 ? .16 : .19);
       const goal = clamp(soft * (sf.type === 1 ? .135 : sf.type === 0 ? .20 : sf.type === 7 ? .11 : .035) * Math.min(1.7, lf2) ** .7 / (1 + av / 24) + soft * .007 * Math.min(8, w.slip) + w.dig, 0, .34); w.sink += (goal - w.sink) * Math.min(1, dt * (goal > w.sink ? 9 : 3)); ruts.press(c.x, c.z, 1 + (w.slip > 4 ? 0 : 1));
-      const roll = Fz * (.016 + soft * (.018 + .62 * w.sink) + (sf.type === 4 ? .03 + .20 * Math.min(1, sf.deep) * Math.min(1, av / 3) : 0));
+      const roll = Fz * (.016 + soft * (.018 + .62 * w.sink) * (1 - .72 * fall) + (sf.type === 4 ? .03 + .20 * Math.min(1, sf.deep) * Math.min(1, av / 3) : 0));
       w.Fy = Fy; w.Fx = Fx - roll * clamp(vx * 1.5, -1, 1); f.copy(wf).multiplyScalar(Fx - roll * clamp(vx * 1.5, -1, 1)).addScaledVector(wl, Fy); F.add(f);
-      tmp.copy(c).sub(this.p); tmp.addScaledVector(up, s.R * (A1 ? .60 : .50)); T.add(vp.copy(tmp).cross(f));          // side force enters the body at the roll centre of the wishbones, below the hub
+      tmp.copy(c).sub(this.p); tmp.addScaledVector(up, s.R * .22); T.add(vp.copy(tmp).cross(f)); tmp.copy(up).multiplyScalar(s.R * (A1 ? .38 : .28)); T.add(vp.copy(tmp).cross(f.copy(wl).multiplyScalar(Fy)));      // pull and braking act low down, so the nose dives and the tail squats with the full weight
+               // side force enters the body at the roll centre of the wishbones, below the hub
     }
     // 2. each corner: the tyre pushes the wheel up, spring, damper and anti-roll bar push it down and carry the body
     for (const A of this.ax) {
@@ -118,7 +122,7 @@ export class Vehicle {
         r.set(w.x, 0, w.z).applyQuaternion(this.q); f.copy(up).multiplyScalar(Fs); F.add(f); T.add(tmp.copy(r).cross(f)); }
       for (const w of [l, q]) { w.vh += dt * (w.Fz - w.Fs) / A.m; w.comp += dt * w.vh; if (w.comp > .34) { w.comp = .34; w.vh = Math.min(0, w.vh); } if (w.comp < -.02) { w.comp = -.02; w.vh = Math.max(0, w.vh); } }
     }
-    this.grounded = onG;
+    this.grounded = onG; this.heat = clamp(this.heat + dt * (work / (s.mass * G) * .017 - this.heat * (.018 + .0012 * sp)), 0, 1);
     // the road pushes back through the rack: cornering force pulls the wheels straight, and one wheel hitting a rut or root tugs the wheel to its side
     { const l = w0[0], q = w0[1], tug = clamp(-(l.Fy + q.Fy) * .045 + (l.Fx - q.Fx) * -.05, -900, 900); this.kick += ((A1 ? 0 : tug / 24000) - this.kick) * Math.min(1, dt * 22); }
     // Water: the hull floats, drags and finally drowns the engine

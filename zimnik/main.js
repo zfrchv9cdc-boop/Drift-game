@@ -1,7 +1,7 @@
 // Game engine: loading, loop, input, cameras, modes.
 import { view as page, turnStyles, touchAt } from './turn.js';
 import * as THREE from 'three';
-import { NOW, WATER, tarBand, duneBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
+import { NOW, WATER, tarBand, wildBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
 import { Weather, LABEL } from './weather.js';
 import { SPECS } from './specs.js';
 import { Vehicle, ruts, solids } from './physics.js';
@@ -90,8 +90,8 @@ function settle() { for (let i = 0; i < 200; i++) for (const v of vehicles) v.st
 let night = null, mist = new THREE.Color();
 function climate(dt) { weather.step(dt, { renderer, scene, sky, light }, land); fx.light({ sun: NOW.sun, sunI: NOW.sunI, hor: NOW.hor, zen: NOW.zen, env: NOW.env }); cine?.grade(NOW); const n = NOW.night > .5; if (n !== night) { night = n; lamps(n); }
   mist.copy(NOW.hor).multiplyScalar(NOW.env * (1 - .35 * U.uCloud.value)); flakes.u.uLight.value.copy(mist); rain.u.uLight.value.copy(mist); flakes.u.uAmt.value = Math.max(weather.snow, .025); flakes.visible = weather.snow > .02 || weather.rain < .05; rain.visible = weather.rain > .02; }
-// where the next stretch of old tarmac and of open sand lies
-function bands(z) { const t = tarBand(Math.round((z - 900) / 1500)), d = duneBand(Math.round((z - 2300) / 3600)); U.uTar.value.set(t[0], t[1]); U.uDune.value.set(d[0], d[1]); }
+// where the next stretch of old tarmac and of wild forest lies
+function bands(z) { const t = tarBand(Math.round((z - 900) / 1500)), d = wildBand(Math.round((z - 1650) / 1500)), deep = Math.abs(z - d[0]) < d[1] - 20; U.uTar.value.set(t[0], t[1]); U.uWild.value.set(d[0], d[1]); if (deep !== S.wild) { S.wild = deep; if (deep && S.mode === 'drive') hud.toast('Wild forest: hard ground ahead', 'info'); } }
 // places come and go beside the endless track
 const up = new Map(); function sites(z) { const c = Math.round(z / 420); for (const k of up.keys()) if (Math.abs(k - c) > 1) { props.release(k); up.delete(k); } for (let k = c - 1; k <= c + 1; k++) if (!up.has(k)) { up.set(k, 1); props.place(k, siteAt(k)); return; } }
 // headlamps: 0 off, 1 dipped, 2 main beam. The bulbs warm up and cool down, they do not jump
@@ -143,7 +143,7 @@ function input(dt) {
 
 /* ---------- one frame of simulation ---------- */
 const gearName = v => v.park ? 'P' : v.sel === 0 ? 'N' : v.rev ? 'R' : v.gear + 1;
-const turn = new THREE.Quaternion(), GROUND = ['Deep snow', 'Mud', 'Ice', 'Packed trail', 'Water', 'Forest floor', 'Tarmac', 'Sand'];
+const turn = new THREE.Quaternion(), GROUND = ['Deep snow', 'Mud', 'Ice', 'Packed trail', 'Water', 'Forest floor', 'Tarmac', 'Peat'];
 const safe = new THREE.Vector3(); let slowmo = 0, airT = 0, intro = 0, rumbleT = 0;
 function rumble(strong, weak, ms) { if (time < rumbleT) return; rumbleT = time + ms / 1000; const g = navigator.getGamepads?.().find?.(Boolean); g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => {}); }
 let acc = 0, tick = 0, time = 0, strokes = [], dirt = 0; const HOLD = { steer: 0, throttle: 0, brake: 0, hand: true };
@@ -165,6 +165,8 @@ function frame(dt, inp) {
     trail(me); dirt = Math.min(1, dirt + me.speed * dt / 4500); sound.inside(S.cam === 2 && drive); sound.update(me, dt);
     fx.body = me; fx.dirt.follow(me); if (me.surface === 4) fx.dirt.wash(clamp(WATER - me.p.y + me.s.com + .18 + Math.min(.6, me.speed * .06), 0, 1.7), Math.min(.12, dt * (1 + me.speed * .4))); if (weather.rain > .2) fx.dirt.wash(0, 0, weather.rain * .004); fx.update(dt, me.p.x, me.p.z); fx.dirt.update(dt); models[0].u.jSplat.value = fx.dirt.rt.texture;
   } else if (sound.ctx) sound.update({ s: me.s, rpm: 900, load: 0, speed: 0, grounded: 4, wheels: [] }, dt);
+  // brakes ridden down a long hill smoke and fade
+  if (me.heat > .6) { if (!S.hot) { S.hot = true; if (drive) hud.toast(me.low ? 'Brakes are hot' : 'Brakes are hot: use 4L', 'bad'); } if (Math.random() < dt * 14 * (me.heat - .5)) { const w = me.wheels[Math.random() < .5 ? 0 : 1]; if (w.on) fx.d.add(w.c.x, w.c.y + .35, w.c.z, me.v.x * .5, .5, me.v.z * .5, .10, 1.4, 0, .5); } } else if (me.heat < .35) S.hot = false;
   signals(dt, me); if (me.clunk) { me.clunk = 0; if (drive) { sound.clunk?.(); hud.toast(me.low !== S.was4 ? me.low ? 'Low range in' : 'High range' : me.lock ? 'Differentials locked' : 'Differentials open', 'info'); } S.was4 = me.low; }
   climate(dt); land.update(me.p.x, me.p.z); terrain.userData.follow(me.p.x, me.p.z); water.follow(me.p.x, me.p.z); ruts.follow(me.p.x, me.p.z); sites(me.p.z); bands(me.p.z); ambience(dt, me); chimneys(dt, me);
   U.uTime.value = time; vehicles.forEach((v, i) => { const y = v.yaw(); models[i].lod?.(camera.position.distanceTo(v.p), i > 0); models[i].pose(v); U.uCar.value[i].set(v.p.x, v.p.z, Math.sin(y), Math.cos(y)); U.uCarY.value.setComponent(i, v.p.y - v.s.com); models[i].u.uLit.value = lerp(models[i].u.uLit.value, sunAt(v.p.x, v.p.z), Math.min(1, dt * 10)); { const u = models[i].u, f = Math.min(v.speed, 12) * dt; if (v.surface === 1) u.uDirt.value = Math.min(1, u.uDirt.value + f * (i ? .0022 : .0009)); if (v.surface === 4) { u.uWet.value = 1; u.uDirt.value = Math.max(.1, u.uDirt.value - f * .004); } else u.uWet.value = Math.max(.12 + .7 * weather.wet, u.uWet.value - dt * .02); u.uSnow.value = clamp(u.uSnow.value + (v.surface === 0 ? f * .0016 : 0) + dt * (.0008 + .012 * weather.snow - .03 * weather.rain) - v.speed * dt * .0004, 0, 1); } });

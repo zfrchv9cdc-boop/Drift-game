@@ -523,14 +523,14 @@ function* plantTrees(ch, T, Q) {
   const R = rng(chunkSeed(ch.cx, ch.cz)), x0 = ch.cx * CH, z0 = ch.cz * CH, STEP = 3.2, n = CH / STEP, PT = Q ? .46 : .36;
   ch.nt = ch.nk = 0; const mx = T.trackX(0);
   for (let j = 0; j < n; j++, yield) for (let i = 0; i < n; i++) {
-    const x = x0 + (i + .05 + .9 * R()) * STEP, z = z0 + (j + .1 + .8 * R()) * STEP, d = T.forestAt(x, z), u = R(), a = R(), b = R(), c = R(), e = R();
-    if (u >= d * PT * (1 + .9 * clamp(1 - Math.abs(Math.abs(x - T.trackX(z)) - 11) / 9, 0, 1)) || ch.nt >= TREE_CAP || (x - mx) ** 2 + z * z < 81) continue;   // thickest along the road: a wall of trees
+    const x = x0 + (i + .05 + .9 * R()) * STEP, z = z0 + (j + .1 + .8 * R()) * STEP, d = T.forestAt(x, z), u = R(), a = R(), b = R(), c = R(), e = R(), wild = d > .1 && T.wildAt ? T.wildAt(x, z) : 0;
+    if (u >= d * PT * (1 + wild * (Math.abs(x - T.trackX(z)) < 14 ? .25 : W.FAST ? -.42 : -.05)) * (1 + .9 * clamp(1 - Math.abs(Math.abs(x - T.trackX(z)) - 11) / 9, 0, 1)) || ch.nt >= TREE_CAP || (x - mx) ** 2 + z * z < 81) continue;   // thickest along the road: a wall of trees
     // species from broad noise fields: birch patches, pine ridges, larch lowlands, the rest spruce
     const bn = .5 + .75 * noise(x * .0062 + 9, z * .0062 + 5), pn = .5 + .75 * noise(x * .0031 + 50, z * .0031 + 3), ln = .5 + .75 * noise(x * .0047 + 200, z * .0047);
-    let sp = a < .025 ? -1 : bn > .63 && b < .78 ? 3 : pn > .6 && b < .72 ? 1 : ln > .63 && b < .65 ? 2 : b > .93 ? 3 : b > .86 ? 1 : 0;
-    const age = c < (sp === 0 ? .3 : .16) ? 0 : c > .86 ? 2 : 1, kind = sp < 0 ? SNAG : sp * 3 + age, V = VARIANTS[kind], s = (.72 + .55 * e) * (age === 0 ? .55 + .7 * e : 1);
+    let sp = a < .025 + .07 * wild ? -1 : wild > .5 && b < .8 ? 0 : bn > .63 && b < .78 ? 3 : pn > .6 && b < .72 ? 1 : ln > .63 && b < .65 ? 2 : b > .93 ? 3 : b > .86 ? 1 : 0;
+    const age = c < (sp === 0 ? .3 : .16) ? 0 : c > .86 - .3 * wild ? 2 : 1, kind = sp < 0 ? SNAG : sp * 3 + age, V = VARIANTS[kind], s = (.72 + .55 * e) * (age === 0 ? .55 + .7 * e : 1);
     const y = T.heightAt(x, z) - .08;
-    put(ch.trees, ch.nt++, x, y, z, s, R() * TAU, kind, .82 + .34 * R(), (R() < .06 ? .16 : .025) * R());
+    put(ch.trees, ch.nt++, x, y, z, s, R() * TAU, kind, .82 + .34 * R(), (R() < .06 + .12 * wild ? .16 : .025) * R());
     const r = V.r * s * 1.1; if (r > .07 && ch.nk < TRUNK_CAP) { const t = ch.trunks[ch.nk++]; t.x = x; t.z = z; t.r = r; }
   }
 }
@@ -541,7 +541,8 @@ function* plantGround(ch, T) {
   for (let j = 0; j < n; j++, yield) for (let i = 0; i < n; i++) {
     const x = x0 + (i + R()) * (CH / n), z = z0 + (j + R()) * (CH / n), lat = Math.abs(x - T.trackX(z)), d = T.forestAt(x, z), u = R(), s = .65 + .75 * R(), yaw = R() * TAU;
     const verge = lat > 3 && lat < 13;
-    if (d < .03 && !verge || T.duneAt && T.duneAt(x, z) > .55 && u > .02) continue;
+    if (d < .03 && !verge) continue;
+    if (lat > 3.6 && T.wildAt && T.wildAt(x, z) > .5) { const q = R(); if (q < .035) { add(6, x, z, .7 + 1.5 * R(), yaw, .2); continue; } if (q < .055) { add(5, x, z, s * 1.2, yaw, .03); continue; } if (q < .085) { const dx = Math.cos(yaw) * 2.1 * s, dz = -Math.sin(yaw) * 2.1 * s; if (Math.abs(x + dx - T.trackX(z + dz)) > 3.4 && Math.abs(x - dx - T.trackX(z - dz)) > 3.4) { const h0 = T.heightAt(x - dx, z - dz), h1 = T.heightAt(x + dx, z + dz); if (ch.ng < GROUND_CAP && !clear(x, z)) put(ch.ground, ch.ng++, x, (h0 + h1) / 2 - .06, z, s, yaw, 4, .8 + .4 * R(), Math.atan2(h1 - h0, 4.2 * s)); } continue; } }
     if (u < .06) add(0, x, z, s, yaw); else if (u < .2) add(1, x, z, s, yaw, .03); else if (u < .34) add(2, x, z, s, yaw, .03); else if (u < .4) add(3, x, z, s, yaw); else if (u < .47) add(8, x, z, s, yaw);
     else if (u < .4785) { const dx = Math.cos(yaw) * 2.1 * s, dz = -Math.sin(yaw) * 2.1 * s, h0 = T.heightAt(x - dx, z - dz), h1 = T.heightAt(x + dx, z + dz); if (ch.ng < GROUND_CAP && !clear(x, z)) put(ch.ground, ch.ng++, x, (h0 + h1) / 2 - .06, z, s, yaw, 4, .8 + .4 * R(), Math.atan2(h1 - h0, 4.2 * s)); } else if (u < .488) add(5, x, z, s, yaw, .03); else if (u < (verge ? .515 : .496)) add(6, x, z, s * (.5 + R()), yaw, .14); else if (verge && u < .62) add(u & 1 ? 2 : 1, x, z, s * .8, yaw, .03);
   }

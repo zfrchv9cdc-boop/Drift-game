@@ -140,7 +140,7 @@ export class Cine {
     this.puff.w += (dusty - this.puff.w) * Math.min(1, dt * (dusty > this.puff.w ? 3 : .7)); this.night = night;
   }
   // one look per time of day: [shadow tint, highlight tint, [saturation, contrast, vignette], bloom, heat shimmer]
-  grade(n) { const f = this.fin.uniforms; f.gLow.value.set(...n.lo); f.gHigh.value.set(...n.hi); f.gMix.value.set(n.sat, n.con, n.vig); f.uBloom.value = n.bloom; this.vol.uniforms.uMist.value = n.mist * (1 - .5 * U.uCloud.value); this.heat = 0; }
+  grade(n) { const f = this.fin.uniforms; f.gLow.value.set(...n.lo); f.gHigh.value.set(...n.hi); { const dull = U.uCloud.value * (1 - .75 * U.uSnowing.value); f.gMix.value.set(n.sat + .06 + .20 * dull, n.con + .03 + .08 * dull, n.vig); } f.uBloom.value = n.bloom; this.vol.uniforms.uMist.value = n.mist * (1 - .5 * U.uCloud.value); this.heat = 0; }
   // nearest lamps and fires, only lit at night
   glow(list, eye, on, time) { const v = this.vol.uniforms, near = on ? list.map(g => [(g.x - eye.x) ** 2 + (g.y - eye.y) ** 2 + (g.z - eye.z) ** 2, g]).sort((a, b) => a[0] - b[0]).slice(0, 6) : []; for (let i = 0; i < 6; i++) { const g = near[i]?.[1]; if (!g) { v.uGl.value[i].w = 0; continue; } const fl = g.power > 2 ? .82 + .18 * Math.sin(time * 11 + i) * Math.sin(time * 7.3) : 1; v.uGl.value[i].set(g.x, g.y, g.z, g.power * fl); v.uGc.value[i].set(g.color ?? '#ffb060'); } }
   render(out) {

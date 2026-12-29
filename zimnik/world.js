@@ -31,7 +31,7 @@ export const U = {
   uFog: { value: .001 }, uStars: { value: 0 }, uTime: { value: 0 }, uEnvI: { value: 1 }, uCloud: { value: 0 }, uWind: { value: new THREE.Vector2(1, .3) }, uDrift: { value: new THREE.Vector3() }, uGust: { value: .2 }, uSnowOn: { value: .2 }, uWetOn: { value: 0 }, uRain: { value: 0 }, uSnowing: { value: 0 }, uNight: { value: 0 }, uAurora: { value: 1 },
   uNoise: { value: null }, uGrit: { value: null }, uSurf: { value: null }, uDetail: { value: null }, uHmap: { value: null }, uSlope: { value: null }, uShade: { value: null },
   uPbr: { value: (() => { const t = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1); t.needsUpdate = true; return t; })() }, uPbrK: { value: 0 }, uPbrMean: { value: [0, 1, 2, 3, 4].map(() => new THREE.Vector4(.5, .5, .5, .8)) }, uSplat: { value: null },
-  uDef: { value: null }, uDefFar: { value: null }, uOrgW: { value: new THREE.Vector2() }, uTar: { value: new THREE.Vector2(1e6, 1) }, uDune: { value: new THREE.Vector2(1e6, 1) }, uWinW: { value: 400 }, uOrg: { value: new THREE.Vector2() }, uWin: { value: 80 }, uDefPx: { value: 1 / 2048 }, uDefF: { value: null }, uOrgF: { value: new THREE.Vector2() }, uWinF: { value: 20 }, uDefPxF: { value: 1 / 2048 },
+  uDef: { value: null }, uDefFar: { value: null }, uOrgW: { value: new THREE.Vector2() }, uTar: { value: new THREE.Vector2(1e6, 1) }, uWild: { value: new THREE.Vector2(1e6, 1) }, uWinW: { value: 400 }, uOrg: { value: new THREE.Vector2() }, uWin: { value: 80 }, uDefPx: { value: 1 / 2048 }, uDefF: { value: null }, uOrgF: { value: new THREE.Vector2() }, uWinF: { value: 20 }, uDefPxF: { value: 1 / 2048 },
   uGrid: { value: new THREE.Vector2() }, uCar: { value: [0, 1, 2].map(() => new THREE.Vector4(9999, 9999, 0, 1)) }, uCarY: { value: new THREE.Vector3(99, 99, 99) },
 };
 const SKY = /* glsl */`
@@ -160,8 +160,8 @@ export function makeTerrain(cells) {
   float inWin(vec2 w){ vec2 e=abs((w-uOrg)/uWin-.5); return 1.-smoothstep(.46,.495,max(e.x,e.y)); }
   float defH(vec4 s){ return s.g*(1.-smoothstep(.004,.045,s.r))-s.r; }`;
   const TRAIL = /* glsl */`
-  uniform vec2 uTar,uDune; float tarAt(float z){ return 1.-smoothstep(uTar.y-4.,uTar.y+4.,abs(z-uTar.x)); }
-  float duneAt(vec2 w){ return 1.-smoothstep(uDune.y-34.,uDune.y+34.,abs(w.y-uDune.x+30.*sin(w.x*.021)+14.*sin(w.x*.057))); }
+  uniform vec2 uTar,uWild; float tarAt(float z){ return 1.-smoothstep(uTar.y-4.,uTar.y+4.,abs(z-uTar.x)); }
+  float wildAt(vec2 w){ return 1.-smoothstep(uWild.y-34.,uWild.y+34.,abs(w.y-uWild.x+30.*sin(w.x*.021)+14.*sin(w.x*.057))); }
   float rootAt(float lat,float s){ return sin(s*.9+lat*.55+2.*sin(s*.13)); }
   float trailDY(float lat,float s,float d,float mud,float st){ if(d>2.6) return 0.; float a=abs(lat), n=.5+.5*sin(s*.21+3.*sin(s*.05)), hole=sin(s*.83+1.7*sin(s*.11))*cos(lat*1.9+2.*sin(s*.17)), f=1.-smoothstep(1.9,2.6,d), r=(a-.80)/.23, m=a/.34, o=(a-1.45)/.24;
     return f*(-.13*smoothstep(.62,.92,hole)-(.070+.165*mud)*(.5+.9*n)*exp(-r*r)+.045*exp(-m*m)+.06*exp(-o*o)+(.034+.034*mud)*sin(s*1.7+lat*1.3)*sin(s*.63)+(.035+.10*st)*smoothstep(.88,1.,rootAt(lat,s))); }`;
@@ -218,7 +218,7 @@ export function makeTerrain(cells) {
       vec2 dFx=dFdx(w), dFy=dFdy(w), wdx=dFx*uMip, wdy=dFy*uMip;
       #define PT(L,S,P) textureGrad(uPbr,vec3((P)/(S),float(L)),wdx/(S),wdy/(S))
       vec2 pw=w; float pomSh=0.;
-      float flat0=max(duneAt(w)*(1.-W[1]),tarAt(w.y)*(1.-smoothstep(2.4,2.6,sf.z)));      // no relief to search under tarmac or sand
+      float flat0=tarAt(w.y)*(1.-smoothstep(2.4,2.6,sf.z));      // no relief to search under tarmac
       if(uPbrK>0.&&dist<${LITE ? '12.' : '30.'}&&W[2]<.9&&flat0<.99){ float D=0.; for(int i=0;i<5;i++) D+=W[i]*DEEP[i]; D*=1.-smoothstep(${LITE ? '7.,12.' : '18.,30.'},dist);
         ${FAST ? `float pl=.5*log2(max(length(wdx),1e-7)*max(length(wdy),1e-7))+10.;\n        #define PL(L,S,P) textureLod(uPbr,vec3((P)/(S),float(L)),max(0.,pl-log2(S)))\n        #define PH(q) ((W[0]>.03?W[0]*PL(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PL(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PL(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PL(4,TILE[4],q).a:0.)` : `#define PH(q) ((W[0]>.03?W[0]*PT(0,TILE[0],q).a:0.)+(W[1]>.03?W[1]*PT(1,TILE[1],q).a:0.)+(W[3]>.03?W[3]*PT(3,TILE[3],q).a:0.)+(W[4]>.03?W[4]*PT(4,TILE[4],q).a:0.)`}+W[2]*.5)
         vec2 ray=-V.xz/max(V.y,.2)*D, px0=dFx, px1=dFy; float pr=length(vec2(dot(ray,px0)/dot(px0,px0),dot(ray,px1)/dot(px1,px1)));      // how many pixels the relief can shift anything: that is all the steps worth taking
@@ -248,15 +248,15 @@ export function makeTerrain(cells) {
       float level=.34+.42*W[1]*smoothstep(-.02,-.10,sf.z<2.6?dyAt(w):0.)+.38*rut*W[1]+.25*(n2.b-.5)+.22*uWetOn-.12*uSnowOn; float pud=smoothstep(0.,.10,level-ph)*W[1]*smoothstep(.5,.9,W[1]); pud=max(pud,smoothstep(.55,.75,uWetOn*(.7+.8*(n1.b-.5)+rut*.3)-ph*.3)*W[3]*.9);
       float shore=(1.-smoothstep(${WATER}.05,${WATER}.45+.2*n2.r,vW.y))*(1.-W[2]); gWet=clamp(max(pud,max(W[1]*.55,max(shore,uWetOn*.6*(1.-W[0])))),0.,1.); c*=1.-.30*uWetOn*(1.-W[0])*(1.-W[2]); c=mix(c,c*vec3(.74,.79,.86),uWetOn*W[0]*.7); rough=mix(rough,.35,uWetOn*.5*(1.-W[2]));
       c*=1.-.45*shore*(1.-pud); c=mix(c,vec3(.018,.014,.010),pud*.8); rough=mix(rough,.30,W[1]*.5); rough=mix(rough,.18,shore*.7); rough=mix(rough,.035,pud);
-      // open sand: wind ripples, warm grain, snow caught only in the hollows
-      float dne=duneAt(w)*(1.-W[2])*(1.-W[1]), tar=tarAt(w.y)*(1.-smoothstep(2.62,2.92,sf.z+(n3.r-.5)*.5))*(1.-W[2])*step(sf.z,3.4);
-      if(dne>.01){ float sc=clamp(uSnowOn*1.3-.62+(n1.r-.5)*1.5+base.a*2.5+(n2.r-.5)*.5,0.,1.)*(1.-smoothstep(.02,.06,s.r)), sw=dne*(1.-sc*.92); vec4 r1=texture2D(uDetail,vec2(w.x+.15*n1.r,w.y)/2.6); vec3 sandC=mix(vec3(.43,.295,.165),vec3(.62,.46,.28),clamp(.5+(n1.r-.5)*1.2+(n3.r-.5)*.5+(r1.b-.4)*.35,0.,1.)); sandC*=mix(1.,.62,uWetOn); c=mix(c,sandC,sw); rough=mix(rough,.92-.35*uWetOn,sw); gr-=(r1.rg-.502)*1.05*sw*(1.-clamp(s.b,0.,1.))*exp(-dist*.02); gSnow*=1.-sw; ps*=1.-sw; W[0]*=1.-sw; W[4]*=1.-sw; W[3]*=1.-sw; }
+      // the wild forest: black peat, moss and needles, snow only where the crowns let it through
+      float dne=wildAt(w)*(1.-W[2])*(1.-W[1]), tar=tarAt(w.y)*(1.-smoothstep(2.62,2.92,sf.z+(n3.r-.5)*.5))*(1.-W[2])*step(sf.z,3.4);
+      if(dne>.01){ float sc=clamp(uSnowOn*1.25-.52+(n1.r-.5)*2.1+(n2.r-.5)*.9,0.,1.)*(1.-smoothstep(.02,.06,s.r)), sw=dne*(1.-sc)*(1.-W[3]*.7); vec3 peat=mix(vec3(.060,.045,.030),vec3(.070,.088,.030),smoothstep(.42,.62,n1.r*.6+n2.g*.4))*(.65+.7*n3.a); peat*=mix(1.,.6,uWetOn); c=mix(c,peat,sw*.85); rough=mix(rough,.93-.4*uWetOn,sw); gSnow*=1.-sw; }
       // old tarmac: cracked, patched, with a worn centre line and snow blown against its edges
       if(tar>.01){ vec4 ck=textureGrad(uGrit,w/6.,wdx/6.,wdy/6.); float agg=n3.a*.5+n3.r*.5, patchy=smoothstep(.60,.63,texture2D(uNoise,w*vec2(.05,.021)+.7).b), crack=(1.-smoothstep(.02,.10,ck.r))*smoothstep(.42,.6,n1.g*.0+n2.b)*(1.-patchy); float line=(1.-smoothstep(.05,.075,abs(sf.x)))*step(fract(w.y/7.),.42)*smoothstep(.36,.62,n2.r*.6+n3.r*.4+.12);
         vec3 tc=mix(vec3(.085,.085,.088),vec3(.045,.046,.050),patchy)*(.7+.6*agg); tc=mix(tc,vec3(.62,.60,.54),line*.8); tc*=1.-.75*crack; float sn2=clamp(uSnowOn*1.25-.55+(n2.r-.5)*1.1+smoothstep(1.7,2.8,sf.z)*.45-.35*exp(-pow((abs(sf.x)-.8)/.35,2.)),0.,1.)*(1.-smoothstep(.0,.3,s.b)); tc=mix(tc,snowC*.9,sn2); float tw=tar; c=mix(c,tc,tw); rough=mix(rough,mix(mix(.82,.20,uWetOn),.8,sn2),tw); ps*=1.-.85*tw; gr=mix(gr,vec2(n3.a-.5,n3.g-.5)*.10-vec2(dFdx(crack),dFdy(crack))*.0,tw); W[1]*=1.-tw; W[3]*=1.-tw; W[4]*=1.-tw; W[0]=mix(W[0],sn2,tw); gSnow=mix(gSnow,sn2,tw); }
       // a blizzard drags long snakes of loose snow over the ground
       { float bz=uSnowing*smoothstep(.55,1.,uSnowing)*(.45+.75*uGust); if(bz>.03){ vec2 q=w-uDrift.xz*.8; q=vec2(q.x*.825+q.y*.565,q.y*.825-q.x*.565); float a1=texture2D(uNoise,vec2(q.x*.010,q.y*.075)+n1.r*.05).r, a2=texture2D(uNoise,vec2(q.x*.021+.37,q.y*.19)).g; float sn=smoothstep(.50,.72,a1*.62+a2*.38)*bz; c=mix(c,vec3(.80,.85,.91),clamp(sn,0.,.85)); rough=mix(rough,.95,sn*.8); } }
-      { float road=smoothstep(2.7,1.7,sf.z)*(1.-tar)*(1.-dne)*(1.-W[0])*(1.-W[2]); c*=mix(vec3(1.),vec3(.62,.55,.48),road*(.45+.4*uWetOn)); }
+      { float road=smoothstep(2.7,1.7,sf.z)*(1.-tar)*(1.-W[0])*(1.-W[2]); c*=mix(vec3(1.),vec3(.62,.55,.48),road*(.45+.4*uWetOn)); }
       // ice: cracks hang at different depths below a dark, polished surface
       if(W[2]>.02){ vec2 pr=-V.xz/max(V.y,.25); vec3 deepC=vec3(0.); for(int i=1;i<=3;i++){ vec3 t=PT(2,TILE[2],w+pr*.07*float(i*i)+float(i)*3.7).rgb; deepC+=pow(t,vec3(2.6))/float(i+1); } float dust=smoothstep(.48,.72,n1.r*.5+n2.r*.35+n3.r*.2);
         vec3 ic=mix(vec3(.012,.035,.045)+deepC*.75+c*.35,snowC*.9,dust*.85*(1.-.8*disturbed)); c=mix(c,ic,W[2]); rough=mix(rough,mix(.06+.1*n3.g,.7,dust*(1.-.8*disturbed)),W[2]); gSnow=max(gSnow,W[2]*dust*.8); }
@@ -333,7 +333,7 @@ export function skyAt(hour, wx, { renderer, scene, sky, light }) {
   for (const k of lerpKeys) NOW[k] = lerp(a[k], b[k], t); for (const k of colKeys) NOW[k].copy(a[k]).lerp(b[k], t); for (let c = 0; c < 3; c++) { NOW.lo[c] = lerp(a.lo[c], b.lo[c], t); NOW.hi[c] = lerp(a.hi[c], b.hi[c], t); }
   NOW.hour = hour; NOW.sky = t < .5 ? a.sky : b.sky; NOW.hdr = a.sky === b.sky ? 1 : Math.abs(t - .5) * 2;
   const day = (hour - 6.6) / 11.4, up = day > 0 && day < 1, n = up ? day : ((hour - 18 + 24) % 24) / 12.6, el = Math.max(.02, (up ? 29 : 34) * Math.sin(Math.PI * clamp(n, 0, 1))) * Math.PI / 180, az = (up ? 20 + 120 * day : 10 + 90 * n) * Math.PI / 180, rise = smooth(.5, up ? 5 : 9, el * 57.3);
-  U.uSun.value.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); NOW.night = up ? smooth(4, 1, el * 57.3) : 1; const cl = wx.cloud, dim = 1 - .86 * cl; NOW.sunI *= rise * dim; NOW.env *= 1 + .55 * cl; NOW.exp *= (1 + .38 * cl) * (up ? 1.08 : 1);
+  U.uSun.value.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); NOW.night = up ? smooth(4, 1, el * 57.3) : 1; const cl = wx.cloud, dim = 1 - .86 * cl; NOW.sunI *= rise * dim; NOW.env *= 1 + .55 * cl; NOW.exp *= (1 + .30 * cl) * (up ? 1.08 : 1);
   U.uZen.value.copy(NOW.zen); U.uHor.value.copy(NOW.hor); U.uGlow.value.copy(NOW.glow).multiplyScalar(dim * lerp(.35, 1, rise)); U.uGround.value.copy(NOW.ground); U.uSunCol.value.copy(NOW.sun); U.uSunI.value = NOW.sunI; U.uFog.value = NOW.fog + wx.fog; U.uStars.value = NOW.stars; U.uCloud.value = cl; U.uNight.value = NOW.night;
   light.color.copy(NOW.sun); light.intensity = NOW.sunI; renderer.toneMappingExposure = NOW.exp; scene.environmentIntensity = NOW.env;
   const k = sky.material.uniforms, tex = skies[NOW.sky]; k.tSky.value = tex || null; k.uSkyK.value.set(NOW.gain, tex ? .88 * NOW.hdr * (1 - .9 * cl) : 0, NOW.sky === 'golden' ? 1 : 0); k.uSkyT.value.copy(NOW.tint);

@@ -1,7 +1,7 @@
 // Weather and time: blends between skies, wind and what falls, and keeps account of the snow and water lying on the ground.
 import { U, NOW, cond, clamp, lerp, skyAt, bakeEnv } from './world.js';
 //               cloud snow rain fog   wind
-const KINDS = { clear: [.10, 0, 0, 0, 2.2], snow: [.78, .42, 0, .0032, 3.2], blizzard: [1, 1, 0, .027, 20], fog: [.62, 0, 0, .0135, .8], rain: [.95, 0, 1, .0036, 5.5] };
+const KINDS = { clear: [.10, 0, 0, 0, 2.2], snow: [.78, .42, 0, .0032, 3.2], blizzard: [1, 1, 0, .027, 20], fog: [.62, 0, 0, .0115, .8], rain: [.96, 0, 1, .0014, 5.5] };
 const NEXT = { clear: ['snow', 'fog', 'clear', 'rain'], snow: ['blizzard', 'blizzard', 'clear', 'snow', 'fog'], blizzard: ['snow', 'clear'], fog: ['clear', 'snow', 'rain'], rain: ['fog', 'clear', 'snow'] };
 export const LABEL = { clear: 'Clear', snow: 'Snowfall', blizzard: 'Blizzard', fog: 'Fog', rain: 'Rain' };
 const smoothstep01 = v => { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); };

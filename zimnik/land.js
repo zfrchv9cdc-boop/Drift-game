@@ -25,8 +25,8 @@ const hash = (a, b = 0) => { let t = Math.imul(a | 0, 374761393) + Math.imul(b |
 
 /* ---------- the track: it wanders for ever along z ---------- */
 // Three characters take turns: open bends, tight switchbacks (radius 12 to 20 m) and hard, broken ground
-export const twist = z => smooth(-.20, .06, noise(z * .0021, 17.7)) * smooth(110, 260, Math.abs(z)) * (1 - .12 * (tarAt(z - 60) + tarAt(z - 30) + tarAt(z) + tarAt(z + 30) + tarAt(z + 60)));
-export const hardAt = z => smooth(-.02, .16, noise(z * .0047, 140.5)) * smooth(140, 220, Math.abs(z)) * (1 - tarAt(z));
+export const twist = z => Math.max(smooth(-.20, .06, noise(z * .0021, 17.7)), .8 * wildZ(z)) * smooth(110, 260, Math.abs(z)) * (1 - .12 * (tarAt(z - 60) + tarAt(z - 30) + tarAt(z) + tarAt(z + 30) + tarAt(z + 60)));
+export const hardAt = z => Math.max(smooth(-.02, .16, noise(z * .0047, 140.5)), wildZ(z)) * smooth(140, 220, Math.abs(z)) * (1 - tarAt(z));
 export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)), x = calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)), t = twist(z); return t > 0 ? x + t * ford(x, z) * 21 * Math.sin(z * .056 + 2 * noise(z * .0045, 33.3)) : x; };
 export const trackDir = z => Math.atan2(trackX(z + 1.5) - trackX(z - 1.5), 3);
 // streams cross the track every 760 m or so
@@ -40,33 +40,37 @@ function lake(i, j) { const k = i * 100003 + j; let l = lakeMemo.get(k); if (l !
   if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.4 + 20; let near = 1e9; if (Math.abs(x - t) < 460) { const road = []; for (let q = -need - 20; q <= need + 20; q += 6) road.push([trackX(z + q), q]); const gap = () => { let m = 1e9; for (const [rx, q] of road) m = Math.min(m, Math.hypot(rx - x, q)); return m; }; near = gap(); if (near < need + 50) { x = side > 0 ? -1e9 : 1e9; for (const [rx, q] of road) if (Math.abs(q) < need) { const e = rx + side * Math.sqrt(need * need - q * q); x = side > 0 ? Math.max(x, e) : Math.min(x, e); } near = gap(); } } if (Math.abs(z) > 90) l = { x, z, R, near, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
   if (lakeMemo.size > 900) lakeMemo.clear(); lakeMemo.set(k, l); return l; }
 // shallow lakes lie right across the road, one every kilometre or so: no way round, axle deep, firm at the bottom
-export function pond(k) { let p = pondMemo.get(k); if (p !== undefined) return p; p = null; let z = k * 850 + 520 + 260 * hash(k, 91); if (Math.abs(z) > 380) { for (const q of [0, 90, -90, 180, -180]) { const s = z + q; if (stream(trackX(s), s) > 150 && !tarAt(s) && !tarAt(s - 80) && !tarAt(s + 80) && duneAt(trackX(s), s) < .02) { p = { k, x: trackX(s) + 14 * (hash(k, 92) - .5), z: s, R: 25 + 13 * hash(k, 93), dep: .34 + .16 * hash(k, 94) }; break; } } } if (pondMemo.size > 200) pondMemo.clear(); pondMemo.set(k, p); return p; }
+export function pond(k) { let p = pondMemo.get(k); if (p !== undefined) return p; p = null; let z = k * 850 + 520 + 260 * hash(k, 91); if (Math.abs(z) > 380) { for (const q of [0, 90, -90, 180, -180]) { const s = z + q; if (stream(trackX(s), s) > 150 && !tarAt(s) && !tarAt(s - 80) && !tarAt(s + 80)) { p = { k, x: trackX(s) + 14 * (hash(k, 92) - .5), z: s, R: 25 + 13 * hash(k, 93), dep: .34 + .16 * hash(k, 94) }; break; } } } if (pondMemo.size > 200) pondMemo.clear(); pondMemo.set(k, p); return p; }
 const pondMemo = new Map(), pondsNear = (z, r) => { const o = []; for (let k = Math.floor((z - r - 1000) / 850); k <= Math.ceil((z + r - 300) / 850); k++) { const p = pond(k); if (p && Math.abs(p.z - z) < r + p.R) o.push(p); } return o; };
 export function lakesNear(x, z, R = 700) { const o = []; for (let i = Math.floor((x - R) / LG); i <= Math.floor((x + R) / LG); i++) for (let j = Math.floor((z - R) / LG); j <= Math.floor((z + R) / LG); j++) { const l = lake(i, j); if (l) o.push(l); } return o; }
 
-/* ---------- stretches of old tarmac road, and open sand like the Chara Sands of Siberia ---------- */
-export const tarBand = k => [k * 1500 + 900 + 160 * (hash(k, 71) - .5), 110 + 90 * hash(k, 72)], duneBand = k => [k * 3600 + 2300 + 200 * (hash(k, 81) - .5), 230 + 90 * hash(k, 82)];
+/* ---------- stretches of old tarmac road, and the wild forest: old, dark and dense, on broken ground, with a road that is mostly mud, roots and stone ---------- */
+export const tarBand = k => [k * 1500 + 900 + 160 * (hash(k, 71) - .5), 110 + 90 * hash(k, 72)], wildBand = k => [k * 1500 + 1650 + 80 * (hash(k, 81) - .5), 250 + 90 * hash(k, 82)];
 export const tarAt = z => { const b = tarBand(Math.round((z - 900) / 1500)); return smooth(b[1] + 4, b[1] - 4, Math.abs(z - b[0])); };
-export const duneAt = (x, z) => { const b = duneBand(Math.round((z - 2300) / 3600)); return smooth(b[1] + 34, b[1] - 34, Math.abs(z - b[0] + 30 * Math.sin(x * .021) + 14 * Math.sin(x * .057))); };
+export const wildAt = (x, z) => { const b = wildBand(Math.round((z - 1650) / 1500)); return smooth(b[1] + 34, b[1] - 34, Math.abs(z - b[0] + 30 * Math.sin(x * .021) + 14 * Math.sin(x * .057))); };
+const wildZ = z => { const b = wildBand(Math.round((z - 1650) / 1500)); return smooth(b[1] + 40, b[1] - 40, Math.abs(z - b[0])); };      // the same, along the road only
 
 /* ---------- height ---------- */
-const hills = (x, z) => 17 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011)) + 56 * fbm(x * .0046 + 40, z * .0046 + 11, 2);
+const hills = (x, z) => 21 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011)) + 84 * fbm(x * .0046 + 40, z * .0046 + 11, 2);
 export const farHeight = (x, z) => { const h = hills(x, z) ; return h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; };
 function base(x, z, lk) {          // rolling moraine that dips to the water at streams and lakes
   let h = hills(x, z); h = h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; h += 1.1 * noise(x * .045, z * .045) + .35 * noise(x * .14, z * .14);
-  const du = duneAt(x, z); if (du > 0) { const w = x * .8 + z * .6 + 14 * noise(x * .012, z * .012), r = 1 - Math.abs(noise(w * .021, (z * .8 - x * .6) * .007 + 5)) * 2.1; h += du * (1.2 + 6.5 * Math.max(0, r) ** 1.6 + .5 * noise(x * .06, z * .06)); }
+  const du = wildAt(x, z); if (du > 0) h += du * (1.5 + 5 * Math.abs(noise(x * .021, z * .021 + 5)) + 1.5 * noise(x * .055 + 3, z * .055) + .7 * noise(x * .12, z * .12 + 8));
   h = lerp(h, WATER + 1.5 + .4 * noise(x * .03, z * .03), smooth(170, 16, stream(x, z)));
   for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z); if (e < l.R * 2.4) h = lerp(h, WATER + 1.4, smooth(l.R * 2.4, l.R * 1.1, e)); }
   for (const p of pondsNear(z, 130)) { const e = Math.hypot(x - p.x, z - p.z); h = lerp(h, WATER + .9, smooth(p.R + 125, p.R + 6, e)); }
   const s = Math.hypot(x - trackX(z), z); return s < 95 ? lerp(h, 6.4 + .3 * noise(x * .05, z * .05), smooth(95, 28, s)) : h;
 }
-const prof = new Map();
+const prof = new Map(), bed = new Map(), STEEP = .40 * 3;
+const bedAt = i => { let y = bed.get(i); if (y === undefined) { const z = i * 3, x = trackX(z); y = base(x, z, lakesNear(x, z, 260)); if (bed.size > 9000) bed.clear(); bed.set(i, y); } return y; };
+// steep, but never steeper than a loaded 4x4 can climb: where the land is, the road is dug in
+const dugAt = i => { let y = bedAt(i); for (let o = 1; o <= 40; o++) y = Math.min(y, bedAt(i - o) + o * STEEP, bedAt(i + o) + o * STEEP); return y; };
 function trackY(i) {              // graded height of the track every 3 m
-  let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -7; o <= 7; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
-  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 15) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.90 * noise(z * .062, 71) + .62 * noise(z * .155, 23) + .36 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); for (const p of pondsNear(z, 40)) y = lerp(y, WATER + .30, smooth(p.R + 30, p.R - 2, Math.hypot(x - p.x, z - p.z))); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
+  let y = prof.get(i); if (y !== undefined) return y; let t = 0; for (let o = -5; o <= 5; o++) t += dugAt(i + o);
+  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 11) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.90 * noise(z * .062, 71) + .62 * noise(z * .155, 23) + .36 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); for (const p of pondsNear(z, 40)) y = lerp(y, WATER + .30, smooth(p.R + 30, p.R - 2, Math.hypot(x - p.x, z - p.z))); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
 }
 // How rough the track is here: smooth stretches to breathe, then humps, whoops and banked, twisted ground
-export const roughAt = z => (.45 + .65 * smooth(-.12, .34, noise(z * .0052, 51.3))) * smooth(24, 70, Math.abs(z)) * (1 - .92 * tarAt(z));
+export const roughAt = z => (.45 + .65 * smooth(-.12, .34, noise(z * .0052, 51.3)) + .28 * wildZ(z)) * smooth(24, 70, Math.abs(z)) * (1 - .92 * tarAt(z));
 const lean = z => (.16 * noise(z * .031, 8.2) + .12 * noise(z * .083, 61)) * roughAt(z) + hardAt(z) * .145 * Math.sin(z * .72 + 2 * noise(z * .05, 9));      // sideways tilt, metres per metre
 /* ---------- places beside the track ---------- */
 const KINDS = ['wreck', 'cabin', 'camp', 'tower', 'village', 'chapel', 'sawmill', 'wreck', 'cabin'], RAD = { cabin: 15, village: 50, sawmill: 27, jetty: 13, tower: 13, camp: 19, wreck: 9, chapel: 16 }, siteMemo = new Map();
@@ -96,13 +100,13 @@ export function makeTile(tx, tz) {
     let b = (3.4 + 2.2 * noise(x * .03, z * .03) - stream(x, z)) * .16, fr = 0; for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z) + l.R * (.42 * noise(x * .011 + l.x, z * .011) + .14 * noise(x * .034, z * .034 + l.z)), c = Math.min(l.R - e, d - 13) * .06; if (c > b) { b = c; fr = l.frozen; } }
     let ice = false; if (b > -1.6) { const wade = d < 7; y = b < 0 ? lerp(y, Math.min(y, WATER + .45), smooth(-1.6, -.15, b) * (1 - cut)) - (wade ? 0 : .45 * smooth(-.2, 0, b)) : wade ? Math.min(y, WATER - .12) : WATER - Math.min(.12 + b * 1.15, 1.5); ice = b > .02 && !wade && (b < .14 + .4 * Math.max(0, noise(x * .03, z * .03)) || fr > .5 + .9 * noise(x * .014, z * .014)); if (ice) y = WATER + .05; }
     for (const p of pn) { const e = Math.hypot(x - p.x, z - p.z) + p.R * (.34 * noise(x * .021 + p.k, z * .021) + .10 * noise(x * .07, z * .07 + p.k)), c = p.R - e; if (c > -14) { y = c < 0 ? lerp(y, Math.min(y, WATER + .22), smooth(-14, -1, c)) : WATER - .03 - p.dep * smooth(0, 9, c) - .07 * noise(x * .10, z * .10) * smooth(0, 5, c) - .22 * smooth(4, 11, d) * smooth(0, 8, c); if (c > -1) ice = false; } }
-    h[o] = y; kd[o] = ice ? 2 : 0; const ta = tarAt(z), du = duneAt(x, z), dry = (1 - du) * (1 - ta * smooth(4.6, 3.2, d));
+    h[o] = y; kd[o] = ice ? 2 : 0; const ta = tarAt(z), du = wildAt(x, z), dry = (1 - ta * smooth(4.6, 3.2, d));
     const on = smooth(3.4, 1.6, d), low = smooth(9.5, 5.2, y) * smooth(WATER, WATER + .3, y), wet = ice ? 0 : 1, shore = smooth(WATER + .75, WATER + .15, y) * smooth(-.35, .1, noise(x * .03, z * .03));
-    sf[o * 4] = d < 60 ? L[o] : 60; sf[o * 4 + 2] = d; sf[o * 4 + 3] = wet * Math.max(on * smooth(-.12, .14, noise(z * .021, 5.3) + .5 * (low - .4)), shore * .9, .8 * smooth(.42, .56, noise(x * .012 + 30, z * .012)) * low) * dry;
-    sf[o * 4 + 1] = clamp(smooth(.16, .42, noise(x * .017 + 60, z * .017)) + .7 * smooth(.2, .5, noise(z * .033, 21)) * smooth(6, 2, d) + .8 * hardAt(z) * smooth(5, 2.4, d), 0, 1) * wet * dry;
+    sf[o * 4] = d < 60 ? L[o] : 60; sf[o * 4 + 2] = d; sf[o * 4 + 3] = wet * Math.max(du * on * smooth(-.22, .02, noise(z * .034, 15.3)), on * smooth(-.12, .14, noise(z * .021, 5.3) + .5 * (low - .4)), shore * .9, .8 * smooth(.42, .56, noise(x * .012 + 30, z * .012)) * low) * dry;
+    sf[o * 4 + 1] = clamp(smooth(.16, .42, noise(x * .017 + 60, z * .017)) + .7 * smooth(.2, .5, noise(z * .033, 21)) * smooth(6, 2, d) + .8 * hardAt(z) * smooth(5, 2.4, d) + .7 * du, 0, 1) * wet * dry;
     // trees crowd the track in narrow places and stand back in others
-    const gap = lerp(3.7 + 3.4 * smooth(0, .4, noise(z * .011, 33)), 3.7, Math.max(.9 * twist(z), smooth(.05, .3, noise(z * .0063, 77.7)))) + 1.6 * ta; let t = smooth(-.34, .0, fbm(x * .0052 + 20, z * .0052, 3)) * (.55 + .45 * smooth(-.3, .3, noise(x * .03, z * .03 + 9))); t = Math.max(t, .85 * smooth(26, 8, d)) * smooth(gap, gap + 1.6, d) * smooth(WATER + .5, WATER + .95, y);
-    for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 1.5) t *= smooth(s.r * .95, s.r * 1.4, e); } t *= smooth(12, 26, Math.hypot(x - trackX(0), z)) * (1 - smooth(.15, .6, du)); tr[o] = t * 255;
+    const gap = lerp(3.7 + 3.4 * smooth(0, .4, noise(z * .011, 33)), 3.7, Math.max(du, .9 * twist(z), smooth(.05, .3, noise(z * .0063, 77.7)))) + 1.6 * ta; let t = smooth(-.34, .0, fbm(x * .0052 + 20, z * .0052, 3)) * (.55 + .45 * smooth(-.3, .3, noise(x * .03, z * .03 + 9))); t = Math.max(t, .85 * smooth(26, 8, d), du * .97) * smooth(gap, gap + 1.6, d) * smooth(WATER + .5, WATER + .95, y);
+    for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 1.5) t *= smooth(s.r * .95, s.r * 1.4, e); } t *= smooth(12, 26, Math.hypot(x - trackX(0), z)); tr[o] = t * 255;
   }
   return { tx, tz, h, sf, tr, kd };
 }
@@ -140,7 +144,7 @@ export function surfaceAt(x, z, out = {}) {
   four(x, z); const a = F[0], b = F[1], w0 = (1 - a) * (1 - b), w1 = a * (1 - b), w2 = (1 - a) * b, w3 = a * b, k0 = K[0] * 4, k1 = K[1] * 4, k2 = K[2] * 4, k3 = K[3] * 4, at = c => SURF[k0 + c] * w0 + SURF[k1 + c] * w1 + SURF[k2 + c] * w2 + SURF[k3 + c] * w3;
   const near = K[(a > .5 ? 1 : 0) + (b > .5 ? 2 : 0)], d = at(2), mud = at(3), st = at(1), h = H[K[0]] * w0 + H[K[1]] * w1 + H[K[2]] * w2 + H[K[3]] * w3; let t;
   if (KIND[near] & 2) t = 2; else if (h < WATER - .04) t = 4; else if (mud > .5) t = 1; else if (d < 2.1) t = 3; else t = TREES[near] > 110 && noise(x * .06, z * .06) > -.12 ? 5 : 0;
-  const ta = tarAt(z); if (t !== 2 && t !== 4) { if (ta > .5 && d < 2.85) t = 6; else if (duneAt(x, z) > .5) t = 7; }
+  const ta = tarAt(z); if (t !== 2 && t !== 4) { if (ta > .5 && d < 2.85) t = 6; }
   const sn = t === 4 || t === 2 ? cond.snow * .4 : cond.snow, wt = cond.wet;
   out.type = t; out.grip = GRIP[t] * (1 - .14 * sn * (t !== 0 ? 1 : 0)) * (1 - (t === 1 ? .16 : t === 2 ? .3 : .08) * wt); out.soft = clamp(SOFT[t] + (t === 3 || t === 5 ? .32 * sn : 0) + (t === 1 || t === 3 ? .12 * wt : 0), 0, 1.1); out.rough = ROUGH[t] + .8 * st * (t > 1 && t !== 2 ? 1 : .4); out.deep = t === 4 ? WATER - h : 0; out.mud = mud; out.dy = trailDY(at(0), z, d, clamp(mud, 0, 1), st) * (1 - .93 * ta); return out;
 }
