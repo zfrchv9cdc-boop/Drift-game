@@ -163,8 +163,8 @@ export function makeTerrain(cells) {
   uniform vec2 uTar,uDune; float tarAt(float z){ return 1.-smoothstep(uTar.y-4.,uTar.y+4.,abs(z-uTar.x)); }
   float duneAt(vec2 w){ return 1.-smoothstep(uDune.y-34.,uDune.y+34.,abs(w.y-uDune.x+30.*sin(w.x*.021)+14.*sin(w.x*.057))); }
   float rootAt(float lat,float s){ return sin(s*.9+lat*.55+2.*sin(s*.13)); }
-  float trailDY(float lat,float s,float d,float mud,float st){ if(d>2.6) return 0.; float a=abs(lat), n=.5+.5*sin(s*.21+3.*sin(s*.053)), f=1.-smoothstep(1.9,2.6,d), r=(a-.80)/.23, m=a/.34, o=(a-1.45)/.24;
-    return f*(-(.050+.155*mud)*(.5+.9*n)*exp(-r*r)+.045*exp(-m*m)+.06*exp(-o*o)+(.020+.034*mud)*sin(s*1.7+lat*1.3)*sin(s*.63)+.092*st*smoothstep(.90,1.,rootAt(lat,s))); }`;
+  float trailDY(float lat,float s,float d,float mud,float st){ if(d>2.6) return 0.; float a=abs(lat), n=.5+.5*sin(s*.21+3.*sin(s*.05)), hole=sin(s*.83+1.7*sin(s*.11))*cos(lat*1.9+2.*sin(s*.17)), f=1.-smoothstep(1.9,2.6,d), r=(a-.80)/.23, m=a/.34, o=(a-1.45)/.24;
+    return f*(-.13*smoothstep(.62,.92,hole)-(.070+.165*mud)*(.5+.9*n)*exp(-r*r)+.045*exp(-m*m)+.06*exp(-o*o)+(.034+.034*mud)*sin(s*1.7+lat*1.3)*sin(s*.63)+(.035+.10*st)*smoothstep(.88,1.,rootAt(lat,s))); }`;
   const make = far => patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), far ? 'terrainFar' : 'terrain', [
     ['vertexShader', 'common', DEF + /* glsl */`
     ${far ? '' : TRAIL + `uniform highp sampler2D uSurf; uniform sampler2D uSplat,uNoise,uDetail; uniform highp sampler2DArray uPbr; uniform float uPbrK;
