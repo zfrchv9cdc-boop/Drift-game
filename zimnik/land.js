@@ -27,16 +27,21 @@ const hash = (a, b = 0) => { let t = Math.imul(a | 0, 374761393) + Math.imul(b |
 // Three characters take turns: open bends, tight switchbacks (radius 12 to 20 m) and hard, broken ground
 export const twist = z => smooth(-.20, .06, noise(z * .0021, 17.7)) * smooth(110, 260, Math.abs(z)) * (1 - .12 * (tarAt(z - 60) + tarAt(z - 30) + tarAt(z) + tarAt(z + 30) + tarAt(z + 60)));
 export const hardAt = z => smooth(-.02, .16, noise(z * .0047, 140.5)) * smooth(140, 220, Math.abs(z)) * (1 - tarAt(z));
-export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)); return calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)) + twist(z) * 21 * Math.sin(z * .056 + 2 * noise(z * .0045, 33.3)); };
+export const trackX = z => { const calm = smooth(18, 90, Math.abs(z)), x = calm * (240 * noise(z * .0022, 1.3) + 85 * noise(z * .0068, 7.1) + 21 * noise(z * .019, 4.4)), t = twist(z); return t > 0 ? x + t * ford(x, z) * 21 * Math.sin(z * .056 + 2 * noise(z * .0045, 33.3)) : x; };
 export const trackDir = z => Math.atan2(trackX(z + 1.5) - trackX(z - 1.5), 3);
 // streams cross the track every 760 m or so
-const streamZ = j => j * 760 + 330 + 240 * hash(j, 5), streamAt = (j, x) => streamZ(j) + 85 * noise(x * .0055, j * 3.17) + 14 * noise(x * .024, j * 1.7);
+const streamZ = j => j * 760 + 330 + 240 * hash(j, 5), streamAt = (j, x) => streamZ(j) + 50 * noise(x * .0055, j * 3.17) + 8 * noise(x * .024, j * 1.7);
 export function stream(x, z) { let d = 1e9; const j0 = Math.floor((z - 330) / 760); for (let j = j0 - 1; j <= j0 + 1; j++) { const e = Math.abs(z - streamAt(j, x)); if (e < d) d = e; } return d; }
-// lakes sit in a loose grid and keep clear of the track
+// switchbacks straighten out before a stream, so the road goes across it and never along it
+const ford = (x, z) => { let k = 1; const j0 = Math.round((z - 450) / 760); for (let j = j0 - 1; j <= j0 + 1; j++) if (Math.abs(z - streamZ(j)) < 190) k = Math.min(k, smooth(25, 95, Math.abs(z - streamAt(j, x)))); return k; };
+// lakes sit in a loose grid and keep clear of the whole road, every bend of it
 const LG = 470, lakeMemo = new Map();
 function lake(i, j) { const k = i * 100003 + j; let l = lakeMemo.get(k); if (l !== undefined) return l; l = null;
-  if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.25 + 16 + 24 * twist(z); if (Math.abs(x - t) < need + 50) x = t + side * need; if (Math.abs(z) > 90) l = { x, z, R, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
+  if (hash(i, j) < .62) { const R = 48 + 55 * hash(i, j + 77), z = (j + .5) * LG + (hash(i + 9, j) - .5) * 200; let x = (i + .5) * LG + (hash(i, j + 31) - .5) * 200; const t = trackX(z), side = x > t ? 1 : -1, need = R * 1.4 + 20; let near = 1e9; if (Math.abs(x - t) < 460) { const road = []; for (let q = -need - 20; q <= need + 20; q += 6) road.push([trackX(z + q), q]); const gap = () => { let m = 1e9; for (const [rx, q] of road) m = Math.min(m, Math.hypot(rx - x, q)); return m; }; near = gap(); if (near < need + 50) { x = side > 0 ? -1e9 : 1e9; for (const [rx, q] of road) if (Math.abs(q) < need) { const e = rx + side * Math.sqrt(need * need - q * q); x = side > 0 ? Math.max(x, e) : Math.min(x, e); } near = gap(); } } if (Math.abs(z) > 90) l = { x, z, R, near, y: WATER, frozen: hash(i + 3, j + 3) < .3 ? 1 : hash(i, j + 5) * .6 }; }
   if (lakeMemo.size > 900) lakeMemo.clear(); lakeMemo.set(k, l); return l; }
+// shallow lakes lie right across the road, one every kilometre or so: no way round, axle deep, firm at the bottom
+export function pond(k) { let p = pondMemo.get(k); if (p !== undefined) return p; p = null; let z = k * 850 + 520 + 260 * hash(k, 91); if (Math.abs(z) > 380) { for (const q of [0, 90, -90, 180, -180]) { const s = z + q; if (stream(trackX(s), s) > 150 && !tarAt(s) && !tarAt(s - 80) && !tarAt(s + 80) && duneAt(trackX(s), s) < .02) { p = { k, x: trackX(s) + 14 * (hash(k, 92) - .5), z: s, R: 25 + 13 * hash(k, 93), dep: .34 + .16 * hash(k, 94) }; break; } } } if (pondMemo.size > 200) pondMemo.clear(); pondMemo.set(k, p); return p; }
+const pondMemo = new Map(), pondsNear = (z, r) => { const o = []; for (let k = Math.floor((z - r - 1000) / 850); k <= Math.ceil((z + r - 300) / 850); k++) { const p = pond(k); if (p && Math.abs(p.z - z) < r + p.R) o.push(p); } return o; };
 export function lakesNear(x, z, R = 700) { const o = []; for (let i = Math.floor((x - R) / LG); i <= Math.floor((x + R) / LG); i++) for (let j = Math.floor((z - R) / LG); j <= Math.floor((z + R) / LG); j++) { const l = lake(i, j); if (l) o.push(l); } return o; }
 
 /* ---------- stretches of old tarmac road, and open sand like the Chara Sands of Siberia ---------- */
@@ -45,19 +50,20 @@ export const tarAt = z => { const b = tarBand(Math.round((z - 900) / 1500)); ret
 export const duneAt = (x, z) => { const b = duneBand(Math.round((z - 2300) / 3600)); return smooth(b[1] + 34, b[1] - 34, Math.abs(z - b[0] + 30 * Math.sin(x * .021) + 14 * Math.sin(x * .057))); };
 
 /* ---------- height ---------- */
-const hills = (x, z) => 12 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011)) + 34 * fbm(x * .0046 + 40, z * .0046 + 11, 2);
+const hills = (x, z) => 17 + 27 * fbm(x * .0021 + 4, z * .0021, 3) + 10 * fbm(x * .0085, z * .0085 + 7, 3) + 18 * Math.max(0, noise(x * .0011 + 9, z * .0011)) + 56 * fbm(x * .0046 + 40, z * .0046 + 11, 2);
 export const farHeight = (x, z) => { const h = hills(x, z) ; return h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; };
 function base(x, z, lk) {          // rolling moraine that dips to the water at streams and lakes
   let h = hills(x, z); h = h < 6 ? 4.4 + 1.6 * Math.exp((h - 6) / 1.6) : h; h += 1.1 * noise(x * .045, z * .045) + .35 * noise(x * .14, z * .14);
   const du = duneAt(x, z); if (du > 0) { const w = x * .8 + z * .6 + 14 * noise(x * .012, z * .012), r = 1 - Math.abs(noise(w * .021, (z * .8 - x * .6) * .007 + 5)) * 2.1; h += du * (1.2 + 6.5 * Math.max(0, r) ** 1.6 + .5 * noise(x * .06, z * .06)); }
-  h = lerp(h, WATER + 1.5 + .4 * noise(x * .03, z * .03), smooth(150, 16, stream(x, z)));
+  h = lerp(h, WATER + 1.5 + .4 * noise(x * .03, z * .03), smooth(170, 16, stream(x, z)));
   for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z); if (e < l.R * 2.4) h = lerp(h, WATER + 1.4, smooth(l.R * 2.4, l.R * 1.1, e)); }
+  for (const p of pondsNear(z, 130)) { const e = Math.hypot(x - p.x, z - p.z); h = lerp(h, WATER + .9, smooth(p.R + 125, p.R + 6, e)); }
   const s = Math.hypot(x - trackX(z), z); return s < 95 ? lerp(h, 6.4 + .3 * noise(x * .05, z * .05), smooth(95, 28, s)) : h;
 }
 const prof = new Map();
 function trackY(i) {              // graded height of the track every 3 m
   let y = prof.get(i); if (y !== undefined) return y; const lk = lakesNear(trackX(i * 3), i * 3, 260); let t = 0; for (let o = -7; o <= 7; o++) { const z = (i + o) * 3; t += base(trackX(z), z, lk); }
-  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 15) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.90 * noise(z * .062, 71) + .62 * noise(z * .155, 23) + .36 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
+  const z = i * 3, x = trackX(z), d = stream(x, z); y = Math.max(WATER + 1.0, t / 15) + .55 * noise(z * .05, 11) + .3 * noise(z * .13, 3) + roughAt(z) * (.90 * noise(z * .062, 71) + .62 * noise(z * .155, 23) + .36 * smooth(.12, .4, noise(z * .011, 90)) * Math.sin(z * .62)); y = lerp(Math.max(WATER + .4, y), WATER - .30, smooth(26, 7, d)); for (const p of pondsNear(z, 40)) y = lerp(y, WATER + .30, smooth(p.R + 30, p.R - 2, Math.hypot(x - p.x, z - p.z))); if (prof.size > 6000) prof.clear(); prof.set(i, y); return y;
 }
 // How rough the track is here: smooth stretches to breathe, then humps, whoops and banked, twisted ground
 export const roughAt = z => (.45 + .65 * smooth(-.12, .34, noise(z * .0052, 51.3))) * smooth(24, 70, Math.abs(z)) * (1 - .92 * tarAt(z));
@@ -66,8 +72,8 @@ const lean = z => (.16 * noise(z * .031, 8.2) + .12 * noise(z * .083, 61)) * rou
 const KINDS = ['wreck', 'cabin', 'camp', 'tower', 'village', 'chapel', 'sawmill', 'wreck', 'cabin'], RAD = { cabin: 15, village: 50, sawmill: 27, jetty: 13, tower: 13, camp: 19, wreck: 9, chapel: 16 }, siteMemo = new Map();
 export function siteAt(k) { let s = siteMemo.get(k); if (s) return s;
   if (k === 0) { const z = -14, x = trackX(z) - 27; s = { k, id: 'cabin', x, z, yaw: .9, r: 15, y: 6.4 }; }
-  else { let z = k * 420 + 150 * (hash(k, 2) - .5), id = KINDS[(hash(k, 9) * KINDS.length) | 0]; const side = hash(k, 4) > .5 ? 1 : -1; if (stream(trackX(z), z) < 90) z += 130; let r = RAD[id], x = trackX(z) + side * (r + 10) / Math.cos(trackDir(z));
-    const near = lakesNear(x, z, 200).find(l => Math.abs(l.z - z) < 120 && Math.abs(l.x - trackX(l.z)) < l.R * 1.25 + 40); let yaw = side > 0 ? -1.57 : 1.57, y;
+  else { let z = k * 420 + 150 * (hash(k, 2) - .5), id = KINDS[(hash(k, 9) * KINDS.length) | 0]; const side = hash(k, 4) > .5 ? 1 : -1; if (stream(trackX(z), z) < 90) z += 130; for (const p of pondsNear(z, 90)) z = p.z + (z > p.z ? 1 : -1) * (p.R + RAD[id] + 30); let r = RAD[id], x = trackX(z) + side * (r + 10) / Math.cos(trackDir(z));
+    const near = lakesNear(x, z, 200).find(l => Math.abs(l.z - z) < 120 && l.near < l.R * 1.4 + 45); let yaw = side > 0 ? -1.57 : 1.57, y;
     if (near) { id = 'jetty'; r = 13; const d = near.x > trackX(near.z) ? 1 : -1; x = near.x - d * near.R * .98; z = near.z; yaw = d > 0 ? 1.57 : -1.57; y = WATER + .7; } else y = Math.max(WATER + 1.3, base(x, z, lakesNear(x, z, 260)));
     s = { k, id, x, z, yaw, r, y }; }
   if (siteMemo.size > 400) siteMemo.clear(); siteMemo.set(k, s); return s; }
@@ -77,7 +83,7 @@ export const H = new Float32Array(N * N), SURF = new Float32Array(N * N * 4), TR
 export const tileOf = v => Math.floor(v / TM);
 export function makeTile(tx, tz) {
   const n = TILE * TILE, h = new Float32Array(n), sf = new Float32Array(n * 4), tr = new Uint8Array(n), kd = new Uint8Array(n), x0 = tx * TM, z0 = tz * TM, cx = x0 + TM / 2, cz = z0 + TM / 2;
-  const lk = lakesNear(cx, cz, 330), st = []; for (let k = Math.floor((cz - 260) / 420) - 1; k <= Math.ceil((cz + 260) / 420) + 1; k++) { const s = siteAt(k); if (Math.abs(s.x - cx) < TM / 2 + s.r * 2.2 && Math.abs(s.z - cz) < TM / 2 + s.r * 2.2) st.push(s); }
+  const pn = pondsNear(cz, 150), lk = lakesNear(cx, cz, 330), st = []; for (let k = Math.floor((cz - 260) / 420) - 1; k <= Math.ceil((cz + 260) / 420) + 1; k++) { const s = siteAt(k); if (Math.abs(s.x - cx) < TM / 2 + s.r * 2.2 && Math.abs(s.z - cz) < TM / 2 + s.r * 2.2) st.push(s); }
   // nearest point of the track for every sample within 30 m of it
   const D = new Float32Array(n).fill(60), L = new Float32Array(n), Y = new Float32Array(n);
   for (let i = Math.floor((z0 - 40) / 3); i <= (z0 + TM + 40) / 3; i++) { const az = i * 3, ax = trackX(az), bx = trackX(az + 3), dx = bx - ax, len2 = dx * dx + 9, len = Math.sqrt(len2), ya = trackY(i), yb = trackY(i + 1), mx = Math.min(ax, bx) - 30, Mx = Math.max(ax, bx) + 30; if (Mx < x0 || mx > x0 + TM) continue;
@@ -87,8 +93,9 @@ export function makeTile(tx, tz) {
     for (const s of st) { const e = Math.hypot(x - s.x, z - s.z); if (e < s.r * 2) y = lerp(y, s.y, smooth(s.r * 2, s.r * 1.05, e)); }
     const cut = smooth(19, 3.2, d); if (d < 30) y = lerp(y, Y[o] - clamp(L[o], -4, 4) * lean(z), cut);
     // water: how far below the common level the bed lies (negative = dry land)
-    let b = (3.4 + 2.2 * noise(x * .03, z * .03) - stream(x, z)) * .16, fr = 0; for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z) + l.R * (.42 * noise(x * .011 + l.x, z * .011) + .14 * noise(x * .034, z * .034 + l.z)), c = (l.R - e) * .06; if (c > b) { b = c; fr = l.frozen; } }
+    let b = (3.4 + 2.2 * noise(x * .03, z * .03) - stream(x, z)) * .16, fr = 0; for (const l of lk) { const e = Math.hypot(x - l.x, z - l.z) + l.R * (.42 * noise(x * .011 + l.x, z * .011) + .14 * noise(x * .034, z * .034 + l.z)), c = Math.min(l.R - e, d - 13) * .06; if (c > b) { b = c; fr = l.frozen; } }
     let ice = false; if (b > -1.6) { const wade = d < 7; y = b < 0 ? lerp(y, Math.min(y, WATER + .45), smooth(-1.6, -.15, b) * (1 - cut)) - (wade ? 0 : .45 * smooth(-.2, 0, b)) : wade ? Math.min(y, WATER - .12) : WATER - Math.min(.12 + b * 1.15, 1.5); ice = b > .02 && !wade && (b < .14 + .4 * Math.max(0, noise(x * .03, z * .03)) || fr > .5 + .9 * noise(x * .014, z * .014)); if (ice) y = WATER + .05; }
+    for (const p of pn) { const e = Math.hypot(x - p.x, z - p.z) + p.R * (.34 * noise(x * .021 + p.k, z * .021) + .10 * noise(x * .07, z * .07 + p.k)), c = p.R - e; if (c > -14) { y = c < 0 ? lerp(y, Math.min(y, WATER + .22), smooth(-14, -1, c)) : WATER - .03 - p.dep * smooth(0, 9, c) - .07 * noise(x * .10, z * .10) * smooth(0, 5, c) - .22 * smooth(4, 11, d) * smooth(0, 8, c); if (c > -1) ice = false; } }
     h[o] = y; kd[o] = ice ? 2 : 0; const ta = tarAt(z), du = duneAt(x, z), dry = (1 - du) * (1 - ta * smooth(4.6, 3.2, d));
     const on = smooth(3.4, 1.6, d), low = smooth(9.5, 5.2, y) * smooth(WATER, WATER + .3, y), wet = ice ? 0 : 1, shore = smooth(WATER + .75, WATER + .15, y) * smooth(-.35, .1, noise(x * .03, z * .03));
     sf[o * 4] = d < 60 ? L[o] : 60; sf[o * 4 + 2] = d; sf[o * 4 + 3] = wet * Math.max(on * smooth(-.12, .14, noise(z * .021, 5.3) + .5 * (low - .4)), shore * .9, .8 * smooth(.42, .56, noise(x * .012 + 30, z * .012)) * low) * dry;
