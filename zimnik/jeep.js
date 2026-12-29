@@ -997,7 +997,7 @@ function makeJeep(spec, level, shared) {
     suspension();
     const now = performance.now() / 1000, dt = Math.min(.1, now - last); last = now;
     // the wheel turns a full circle each way at full lock
-    const want = -clamp((v.steer || 0) / Math.max(.08, v.lockNow || .6), -1.05, 1.05) * TAU;
+    const want = -clamp((v.steer || 0) / Math.max(.08, v.lockNow || .6), -1.05, 1.05) * TAU * .75;
     turn2 += (want - turn2) * (1 - Math.exp(-12 * dt));
     if (kit) kit.update(v, turn2, dt, gauge, (u.uNight || U.uNight)?.value || 0, lampsOn);
     else { steering.rotation.z = turn2; hands.rotation.z = handTurn(turn2)[0] * .4; }   // their arms are one piece with the hands, so they swing less

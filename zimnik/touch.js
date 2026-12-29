@@ -1,7 +1,7 @@
 // The controls you hold: steering wheel, brake and gas, gear lever and handbrake. Same on a phone, a tablet and a computer (a mouse can hold them too).
 // Every size is in design units, var(--s), measured by turn.js. Touch areas are much larger than the pictures and count from where the finger lands.
 import { touchAt, boxOf } from './turn.js';
-const LOCK = 180, CV = .25;             // degrees from centre to full lock (one full turn from side to side), and how much finer it is about the middle
+const LOCK = 270, CV = .10;             // degrees from centre to full lock (540 from side to side), and how much finer it is about the middle
 const GEARS = ['P', 'R', 'N', 'D'], NOTCH = 53.5;
 const art = f => new URL('./tex/ui-' + f + '.webp', import.meta.url).href;
 const CSS = `
