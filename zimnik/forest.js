@@ -692,5 +692,8 @@ export async function makeForest(q = 1, url, renderer) {
   };
   // nearest planted tree of a variant (for tests and photo spots)
   const find = (kind, x, z) => { let best = null, bd = 1e9; for (const ch of chunks.values()) for (let i = 0; i < ch.nt; i++) { const o = i * REC, a = ch.trees; if (a[o + 5] !== kind) continue; const d = Math.hypot(a[o] - x, a[o + 2] - z); if (d < bd) { bd = d; best = { x: a[o], y: a[o + 1], z: a[o + 2], s: a[o + 3] }; } } return best; };
-  return { group, update, near, stats, find };
+  // single trees and boulders that move: fallen trunks, rolling rocks. Each entry is [matrix, turn]
+  const loose = [instanced(nearGeo[0], nearMat, 14), instanced(midGeo[0], midMat, 14), instanced(groundGeo[6], groundMat, 14)]; for (const m of loose.slice(1)) { m.castShadow = true; m.customDepthMaterial = depthMat; }
+  const show = (trees, rocks) => loose.forEach((m, i) => { const l = i < 2 ? trees : rocks, u = m.userData; u.n = Math.min(l.length, u.cap); for (let k = 0; k < u.n; k++) { m.instanceMatrix.array.set(l[k][0], k * 16); u.iA.array.set([1, l[k][1], 1, 0], k * 4); } commit(m); });
+  return { group, update, near, stats, find, show };
 }

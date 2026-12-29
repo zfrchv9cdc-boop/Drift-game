@@ -1,11 +1,11 @@
 // Race: AI drivers, drift scoring, race rules and the gate flags. No DOM.
 import * as THREE from 'three';
-import { trackX, trackDir, heightAt, patch } from './world.js';
+import { trackX, trackDir, heightAt, patch, dodge } from './world.js';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), lerp = (a, b, t) => a + (b - a) * t;
 /* ---------- the endless track as points every 3 m of z ---------- */
 const STEP = 3, ALAT = 3.0, ABRAKE = 2.6, VTOP = 17, HORIZON = 40, memo = new Map();        // lateral grip, braking, top speed (m/s), look-ahead points
-const pt = k => { let p = memo.get(k); if (p) return p; const z = k * STEP, a = trackDir(z), kk = o => Math.abs(trackDir(z + o + 4.5) - trackDir(z + o - 4.5)) / (9 / Math.max(.3, Math.cos(trackDir(z + o)))); let c = 0; for (let o = -9; o <= 9; o += 3) c = Math.max(c, kk(o)); p = { x: trackX(z), z, tx: Math.sin(a), tz: Math.cos(a), len: STEP / Math.cos(a), v: Math.min(VTOP, Math.sqrt(ALAT / Math.max(c, 1e-4))) }; if (memo.size > 5000) memo.clear(); memo.set(k, p); return p; };
+const pt = k => { let p = memo.get(k); if (p) return p; const z = k * STEP, a = trackDir(z), kk = o => Math.abs(trackDir(z + o + 4.5) - trackDir(z + o - 4.5)) / (9 / Math.max(.3, Math.cos(trackDir(z + o)))); let c = 0; for (let o = -9; o <= 9; o += 3) c = Math.max(c, kk(o)); p = { x: trackX(z), z, tx: Math.sin(a), tz: Math.cos(a), len: STEP / Math.cos(a), v: Math.min(Math.abs(dodge(z)) > .4 ? 7 : VTOP, Math.sqrt(ALAT / Math.max(c, 1e-4))) }; if (memo.size > 5000) memo.clear(); memo.set(k, p); return p; };
 export const onTrack = z => pt(Math.round(z / STEP));
 // highest speed that still lets the car brake down to every corner ahead
 function limitAhead(j) { let best = VTOP, d = 0; for (let k = 0; k <= HORIZON; k++) { const p = pt(j + k); best = Math.min(best, Math.sqrt(p.v * p.v + 2 * ABRAKE * d)); d += p.len; } return best; }
@@ -22,7 +22,7 @@ function aiOf(v) {
 export function lend(v, steer, hands) {
   const sp = v.speed, yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw); if (v.rev || sp < 2) return steer;
   const n = nearest(v.p.x, v.p.z), o = pt(n.k), c = o.tx * fx + o.tz * fz, dir = c < 0 ? -1 : 1, on = clamp((7 - n.d) / 3, 0, 1) * clamp((Math.abs(c) - .55) / .25, 0, 1) * clamp((sp - 2) / 3, 0, 1); if (on <= 0) return steer;
-  const P = pt(n.k + dir * Math.max(2, Math.round((5 + .6 * sp) * Math.abs(o.tz) / STEP))), dx = P.x - v.p.x, dz = P.z - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz, want = clamp(Math.atan(4 * v.s.wb * lx / (lx * lx + lz * lz)) / Math.max(.08, v.lockNow || .6), -1, 1);
+  const P = pt(n.k + dir * Math.max(2, Math.round((5 + .6 * sp) * Math.abs(o.tz) / STEP))), off = dodge(P.z), dx = P.x + P.tz * off - v.p.x, dz = P.z - P.tx * off - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz, want = clamp(Math.atan(4 * v.s.wb * lx / (lx * lx + lz * lz)) / Math.max(.08, v.lockNow || .6), -1, 1);
   const against = clamp((Math.abs(steer - want) - .7) / .5, 0, 1), k = on * (hands ? .16 * (1 - against) * (1 - .6 * Math.min(1, Math.abs(steer))) : .10);
   return steer + (want - steer) * k;
 }
@@ -43,7 +43,7 @@ export function aiInput(v, dt) {
   // pure pursuit toward a look-ahead point on this car's own line
   const yaw = v.yaw(), fx = Math.sin(yaw), fz = Math.cos(yaw);
   const ld = Math.max(6, 5 + .55 * sp), P = pt(ai.k + Math.round(ld / STEP));
-  const tx = P.x + P.tz * ai.off, tz = P.z - P.tx * ai.off;
+  const dg = dodge(P.z), off = dg + ai.off * (1 - Math.abs(dg) / 1.9), tx = P.x + P.tz * off, tz = P.z - P.tx * off;
   const dx = tx - v.p.x, dz = tz - v.p.z, lx = dx * fz - dz * fx, lz = dx * fx + dz * fz;   // lx > 0 is left
   const delta = Math.atan(2 * (2 * v.s.wb) * lx / (lx * lx + lz * lz));
   const lock = Math.max(.08, v.lockNow || .6), steer = clamp(delta / lock, -1, 1);

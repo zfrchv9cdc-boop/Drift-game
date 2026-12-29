@@ -15,6 +15,7 @@ import { aiInput, DriftScore, Race, makeGates, lend } from './race.js';
 import { Hud } from './hud.js';
 import { Cine } from './cine.js';
 import { Dirt } from './dirt.js';
+import { Hazards } from './hazards.js';
 import { makeWater } from './water.js';
 import * as Tex from './textures.js';
 
@@ -24,7 +25,7 @@ const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, sha
 const TICK = 1 / 240, keys = Object.keys(SPECS);
 const S = { car: SPECS[store.get('car')] ? store.get('car') : 'kedr', hour: +store.get('hour', 9.2), flow: store.get('flow', '1') === '1', weather: store.get('weather', 'auto'), km: 0, quality, best: +store.get('best', 0) || 0, mode: 'menu', inGame: false, cam: +store.get('cam', 0) || 0, assist: store.get('assist', 'assisted'), blur: store.get('blur', 'on'), lamps: null, paused: false, orbit: .7 };
 const canvas = document.getElementById('game');
-let land = null, weather = null, rain = null, forest = null, flakes = null, water = null, cine = null, props, renderer, scene, camera, sky, light, head, terrain, map, fx, gates, composer, race = null, hud, vehicles = [], models = [];
+let hazards = null, land = null, weather = null, rain = null, forest = null, flakes = null, water = null, cine = null, props, renderer, scene, camera, sky, light, head, terrain, map, fx, gates, composer, race = null, hud, vehicles = [], models = [];
 const sound = new Sound(), score = new DriftScore(), cache = new Map();
 const wait = () => new Promise(r => setTimeout(r, 16));
 
@@ -47,7 +48,7 @@ async function load() {
   map = new SandMap(renderer, Q.res, Q.win, Q.log); fx = new SandFX(map, Q.grains, Q.dust); fx.dirt = new Dirt(renderer, Q.q ? 1024 : 768); scene.add(fx.group);
   gates = makeGates(); scene.add(gates.group);
   props = makeProps(Q.q); scene.add(props.group); finish(props.group);
-  water = makeWater(quality === 'low', () => [fx.group, flakes, rain, map.mesh]); scene.add(water); water.ground = terrain; water.light = on => models.forEach((o, i) => on ? o.lod?.(200, true) : o.lod?.(camera.position.distanceTo(vehicles[i].p), i > 0)); solids.sources.push((x, z) => forest.near(x, z), (x, z) => props.near(x, z));
+  water = makeWater(quality === 'low', () => [fx.group, flakes, rain, map.mesh]); scene.add(water); water.ground = terrain; water.light = on => models.forEach((o, i) => on ? o.lod?.(200, true) : o.lod?.(camera.position.distanceTo(vehicles[i].p), i > 0)); hazards = new Hazards(forest, fx, sound); solids.sources.push((x, z) => forest.near(x, z), (x, z) => props.near(x, z));
   await step(.7, 'Warming the engine'); setCar(S.car); await Promise.all([skyWait, pbrWait]); await step(.8, 'Setting the sun'); weather = new Weather({ hour: S.hour }); weather.flow = S.flow; weather.set(LABEL[S.weather] ? S.weather : 'auto', true); sites(0);
   cine = new Cine(renderer, scene, camera, light, head, quality === 'low'); if (!cine.ok) cine = null;
   if (quality === 'high' && !cine) await post(); else if (!cine) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at 50% 52%,transparent 55%,rgba(20,6,2,.42) 100%)'; canvas.after(d); }   // phones: vignette without a render pass
@@ -167,6 +168,7 @@ function frame(dt, inp) {
   } else if (sound.ctx) sound.update({ s: me.s, rpm: 900, load: 0, speed: 0, grounded: 4, wheels: [] }, dt);
   // brakes ridden down a long hill smoke and fade
   if (me.heat > .6) { if (!S.hot) { S.hot = true; if (drive) hud.toast(me.low ? 'Brakes are hot' : 'Brakes are hot: use 4L', 'bad'); } if (Math.random() < dt * 14 * (me.heat - .5)) { const w = me.wheels[Math.random() < .5 ? 0 : 1]; if (w.on) fx.d.add(w.c.x, w.c.y + .35, w.c.z, me.v.x * .5, .5, me.v.z * .5, .10, 1.4, 0, .5); } } else if (me.heat < .35) S.hot = false;
+  if (hazards) { const k = hazards.update(me, dt, !!race || !drive); if (k > .1) navigator.vibrate?.(Math.round(40 + 60 * k)); }
   signals(dt, me); if (me.clunk) { me.clunk = 0; if (drive) { sound.clunk?.(); hud.toast(me.low !== S.was4 ? me.low ? 'Low range in' : 'High range' : me.lock ? 'Differentials locked' : 'Differentials open', 'info'); } S.was4 = me.low; }
   climate(dt); land.update(me.p.x, me.p.z); terrain.userData.follow(me.p.x, me.p.z); water.follow(me.p.x, me.p.z); ruts.follow(me.p.x, me.p.z); sites(me.p.z); bands(me.p.z); ambience(dt, me); chimneys(dt, me);
   U.uTime.value = time; vehicles.forEach((v, i) => { const y = v.yaw(); models[i].lod?.(camera.position.distanceTo(v.p), i > 0); models[i].pose(v); U.uCar.value[i].set(v.p.x, v.p.z, Math.sin(y), Math.cos(y)); U.uCarY.value.setComponent(i, v.p.y - v.s.com); models[i].u.uLit.value = lerp(models[i].u.uLit.value, sunAt(v.p.x, v.p.z), Math.min(1, dt * 10)); { const u = models[i].u, f = Math.min(v.speed, 12) * dt; if (v.surface === 1) u.uDirt.value = Math.min(1, u.uDirt.value + f * (i ? .0022 : .0009)); if (v.surface === 4) { u.uWet.value = 1; u.uDirt.value = Math.max(.1, u.uDirt.value - f * .004); } else u.uWet.value = Math.max(.12 + .7 * weather.wet, u.uWet.value - dt * .02); u.uSnow.value = clamp(u.uSnow.value + (v.surface === 0 ? f * .0016 : 0) + dt * (.0008 + .012 * weather.snow - .03 * weather.rain) - v.speed * dt * .0004, 0, 1); } });
@@ -263,6 +265,6 @@ function loop(t) {
 }
 let lost = false; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; hud.loading(0, 'The graphics were reset by your device. Reload the page to go on.'); });
 load().then(() => {
-  window.__game = { get cine() { return cine; }, THREE, renderer, scene, camera, get vehicles() { return vehicles; }, get models() { return models; }, get race() { return race; }, S, map, fx, hud, sound, step: frame, render: draw, pause: b => S.paused = b, get weather() { return weather; }, land, get forest() { return forest; }, get props() { return props; }, setCar, start, handlers };
+  window.__game = { get hazards() { return hazards; }, get cine() { return cine; }, THREE, renderer, scene, camera, get vehicles() { return vehicles; }, get models() { return models; }, get race() { return race; }, S, map, fx, hud, sound, step: frame, render: draw, pause: b => S.paused = b, get weather() { return weather; }, land, get forest() { return forest; }, get props() { return props; }, setCar, start, handlers };
   if (!window.__still) requestAnimationFrame(t => { last = t; loop(t); });
 }).catch(e => { console.error(e); hud?.loading(0, 'This device could not start the 3D view: ' + e.message); });

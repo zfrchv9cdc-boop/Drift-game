@@ -94,6 +94,9 @@ export class Sound {
   }
   tick(hi) { if (this.ctx) this.burst(hi ? 1500 : 1050, hi ? 900 : 700, .022, this.isIn ? .13 : .06, 4200); }
   clunk() { if (this.ctx) { this.burst(105, 48, .13, .30, 1100); this.burst(260, 120, .05, .12, 2600); } }
+  // a trunk giving way, or stones breaking loose; then the blow
+  creak(type, k) { if (!this.ctx) return; const n = type === 'tree' ? 7 : 5; for (let i = 0; i < n; i++) setTimeout(() => this.ctx && this.burst(type === 'tree' ? 520 - i * 40 : 90, type === 'tree' ? 180 : 50, .05 + .05 * i, (.10 + .05 * i) * k, type === 'tree' ? 3800 : 900), i * i * 38 + 60 * Math.random()); }
+  crash(k) { if (!this.ctx) return; this.burst(78, 30, .7, .8 * k, 700); this.burst(0, 0, .9, .45 * k, 2600); }
   thump(k) { this.burst(95, 38, .28, .35 + .4 * k, 500 + 500 * k); }
   hit(speed) { if (!this.ctx || this.ctx.currentTime - this.last < .15) return; this.last = this.ctx.currentTime; const k = clamp(speed / 14, .1, 1); this.burst(140, 45, .3, .8 * k, 2600); this.burst(0, 0, .5, .35 * k, 900); }
   beep(high) { if (this.ctx) this.burst(high ? 880 : 440, high ? 878 : 439, high ? .5 : .18, .22); }
