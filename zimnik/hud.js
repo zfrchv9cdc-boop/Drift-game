@@ -13,7 +13,7 @@ const siteAt = typeof world.siteAt === 'function' ? world.siteAt : () => null;  
 const WATER = world.WATER ?? 3;
 
 const CAR_KEYS = Object.keys(SPECS).slice(0, 3);
-const PLAYS = [['free', 'Free drive'], ['race', '3 km sprint']];
+const PLAYS = [['free', 'Drive']];
 const ASSIST = [['assisted', 'Assisted'], ['realistic', 'Realistic']];
 const WEATHER = [['auto', 'Auto'], ['clear', 'Clear'], ['snow', 'Snowfall'], ['blizzard', 'Blizzard'], ['fog', 'Fog'], ['rain', 'Rain']];
 const SURF_NAMES = ['Deep snow', 'Mud', 'Ice', 'Packed trail', 'Water', 'Forest floor'];  // index = surfaceAt type
@@ -30,8 +30,8 @@ const RPM_MIN = 900, RPM_MAX = 7600;
 const ARC_LEN = 276.5;                        // half circle, radius 88
 const SINK_SHOW = .25;                        // the sink gauge appears above this
 const WORD_MS = 2200;                         // how long a flashed weather word stays
-const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock. P, N and G are park, neutral and drive, E and Q change gear by hand. C camera, H headlights, comma and full stop indicators, R reset, M mute, Escape menu.';
-const TOUCH_LINE = 'Turn the wheel to steer. Hold a pedal, slide up for more and down for less. Swipe the gear lever up or down. 4L goes in at a crawl, Lock below 20 km/h. The P in a circle is the handbrake.';
+const KEYS_LINE = 'Arrows or WASD drive. Space handbrake. L low range, K differential lock, T tyre pressure, B garage. P, N and G are park, neutral and drive, E and Q change gear by hand. C camera, H headlights, comma and full stop indicators, R reset, M mute, Escape menu.';
+const TOUCH_LINE = 'Turn the wheel to steer. Hold a pedal, slide up for more and down for less. Swipe the gear lever up or down. The bar button lets air out of the tyres for soft ground. 4L goes in at a crawl, Lock below 20 km/h. The P in a circle is the handbrake.';
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
@@ -93,7 +93,7 @@ const TEMPLATE = `
       <div class="seg" role="group" aria-labelledby="lblDrive">${ASSIST.map(([k, n]) => `<button type="button" class="btn" data-assist="${k}" aria-pressed="false">${n}</button>`).join('')}</div></div>
     <div class="field"><span class="label" id="lblBlur">Motion blur</span>
       <div class="seg" role="group" aria-labelledby="lblBlur"><button type="button" class="btn" data-blur="off" aria-pressed="false">Off</button><button type="button" class="btn" data-blur="on" aria-pressed="false">On</button></div></div>
-    <div class="play">${PLAYS.map(([k, n]) => `<button type="button" class="btn primary" data-play="${k}">${n}</button>`).join('')}</div>
+    <div class="play">${PLAYS.map(([k, n]) => `<button type="button" class="btn primary" data-play="${k}">${n}</button>`).join('')}<button type="button" class="btn" data-act="garage" id="garage">Garage</button></div>
     <div class="actions"><button type="button" class="btn" data-act="resume" id="resume">Resume</button><button type="button" class="btn" data-act="clear" id="clear">Fresh snowfall</button></div>
     <p class="best">Best drift <b id="best">0</b></p>
     <p class="controls" id="controls"></p>
@@ -125,10 +125,12 @@ const TEMPLATE = `
     <button type="button" class="key" data-act="side" id="side" aria-pressed="false" aria-label="Position lamps" title="Position lamps">${svg('<path d="M9.4 8.3v7.4c-2.7 0-4.2-1.5-4.2-3.7s1.5-3.7 4.2-3.7zM14.6 8.3v7.4c2.7 0 4.2-1.5 4.2-3.7s-1.5-3.7-4.2-3.7z"/><path d="M3.2 8.3 1.2 7.3M2.8 12H.6M3.2 15.7l-2 1M20.8 8.3l2-1M21.2 12h2.2M20.8 15.7l2 1"/>')}</button>
   </div>
   <div class="aux">
+    <button type="button" class="key word" data-act="tyres" id="tyres" aria-pressed="false" aria-label="Tyre pressure" title="Tyre pressure (T)"><span id="barOut">1.6</span><em>bar</em></button>
     <button type="button" class="key word" data-act="low" id="low" aria-pressed="false" aria-label="Low range, 4L" title="Low range (L)"><span>4L</span></button>
     <button type="button" class="key word" data-act="lock" id="lock" aria-pressed="false" aria-label="Differential lock" title="Differential lock (K)"><span>LOCK</span></button>
   </div>
   <button type="button" class="mini" id="miniBtn" aria-label="Minimap. Tap for the large map"><canvas id="mini"></canvas><i class="north"><svg viewBox="0 0 24 24" id="needle" aria-hidden="true"><path fill="#f0463a" d="M12 3l3 9H9z"/><path fill="#e9edf0" d="M12 21l-3-9h6z"/></svg></i></button>
+  <div class="xp" id="xp"><i class="xrow" id="xTempRow"><span>Heat</span><u><s id="xTemp"></s></u></i><i class="xrow" id="xWearRow" hidden><span>Engine</span><u><s id="xWear"></s></u></i></div>
   <div class="trip" id="km">0.0 km</div>
   <div class="race" id="race" hidden>
     <div>Place <b id="rPlace">1 of 1</b></div>
@@ -143,6 +145,7 @@ const TEMPLATE = `
   <div class="count" id="count" hidden></div>
   <div class="toast" id="toast" role="status" hidden></div>
 </section>
+<section class="yard" id="yard" aria-label="Garage" hidden></section>
 <section class="results" id="results" aria-label="Race result" hidden>
   <div class="panel">
     <h2 id="resTitle">Finished</h2>
@@ -203,6 +206,8 @@ export class Hud {
         case 'side': this.h.onSide?.(); break;
         case 'low': this.h.onLow?.(); break;
         case 'lock': this.h.onLock?.(); break;
+        case 'tyres': this.h.onTyres?.(); break;
+        case 'garage': this.h.onGarage?.(); break;
         case 'flow': this.flow = !this.flow; this.updateSelection(); this.h.onFlow?.(this.flow); break;
         case 'mute': {
           const m = this.h.onMute ? this.h.onMute() : !this.muted;
@@ -316,6 +321,13 @@ export class Hud {
     if (c.rpm !== pct) { c.rpm = pct; this.el.arc.style.strokeDashoffset = (ARC_LEN * (1 - pct / 100)).toFixed(1); }
     const hot = pct > 88;
     if (c.hot !== hot) { c.hot = hot; this.el.arc.classList.toggle('hot', hot); }
+
+    const x = s.trip; if (c.xp !== !!x) { c.xp = !!x; this.el.xp.hidden = !x; }
+    if (x) {
+      const w = (k, v, col) => { const q = Math.round(clamp(v, 0, 1) * 50) * 2 + (col || ''); if (c[k] !== q) { c[k] = q; this.el[k].style.cssText = `width:${parseInt(q)}%;${col ? `background:${col}` : ''}`; } }, row = (k, on) => { if (c[k] !== on) { c[k] = on; this.el[k].hidden = !on; } };
+      w('xTemp', (x.temp - 40) / 80, x.temp > 106 ? '#ff5a3a' : x.temp > 98 ? '#ffb52e' : ''); row('xWearRow', x.wear > .04); w('xWear', 1 - x.wear, x.wear > .4 ? '#ff5a3a' : '');
+      this.put('barOut', x.bar.toFixed(1)); if (c.airing !== (Math.abs(x.bar - x.barWant) > .03)) { c.airing = !c.airing; this.el.tyres.classList.toggle('wait', c.airing); }
+    }
 
     const cockpit = !!s.cockpit;   // the car's own dash shows speed and revs
     if (c.cockpit !== cockpit) { c.cockpit = cockpit; this.el.gauge.hidden = cockpit; }

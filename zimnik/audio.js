@@ -81,7 +81,10 @@ export class Sound {
     const road = car.surface === 2 ? .22 : sf === 6 ? .55 : 0; if (sf === 6) { this.set(this.hiss.v.gain, g * Math.min(.12, r * .35)); this.set(this.hiss.f.frequency, 380 + r * 700); } this.set(this.squeal.v.gain, g * road * Math.max(0, slip - .12) ** .7 * .9, .05); this.set(this.squeal.f.frequency, 950 + slip * 500, .05);
     if (road) { this.set(this.roar.v.gain, g * slip ** .8 * .5 * (1 - road * .8), .07); this.set(this.grit.v.gain, g * r * .05, .06); }
     this.set(this.whine.v.gain, r * (.05 + load * .1), .1); this.set(this.whine.f.frequency, 300 + sp * 42, .06);
-    if (this.was > .7 && load < .15 && rpm > 4200) this.pops = 2 + (Math.random() * 4 | 0); this.was = load; if (this.pops > 0 && Math.random() < dt * 14) { this.pops--; this.burst(130, 60, .07, .22 + Math.random() * .2, 1500); }
+    // an open pipe is louder, brighter and spits more
+    const loud = car.s.loud || 1;
+    if (loud > 1) { this.set(this.engV.gain, (.10 + load * .13 + rpm / 8000 * .07) * loud, .06); this.set(this.engLP.frequency, (260 + rpm * .16 + load * (900 + rpm * .34)) * V.bright * (1 + (loud - 1) * .7), .06); }
+    if (this.was > .7 && load < .15 && rpm > 4200 / loud) this.pops = 2 + (Math.random() * 4 | 0); this.was = load; if (this.pops > 0 && Math.random() < dt * 14) { this.pops--; this.burst(130, 60, .07, .22 + Math.random() * .2, 1500); }
     if (this.gear !== undefined && car.gear !== this.gear && sp > 3) this.burst(70, 45, .08, .16, 700); this.gear = car.gear;
     if (car.scrape) { car.scrape = 0; this.hit(3); }
     this.set(this.wind.v.gain, r * r * .5, .2); this.set(this.wind.f.frequency, 200 + r * 700, .2);
@@ -92,10 +95,11 @@ export class Sound {
     if (noisy) { const s = c.createBufferSource(), f = c.createBiquadFilter(); s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = noisy; s.connect(f).connect(v); s.start(t, Math.random(), dur); }
     if (freq) { const o = c.createOscillator(); o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(end, t + dur); o.connect(v); o.start(t); o.stop(t + dur); }
   }
+  hiss1(out) { if (this.ctx) this.burst(0, 0, out ? .9 : .5, .16, out ? 7000 : 2600); }
   tick(hi) { if (this.ctx) this.burst(hi ? 1500 : 1050, hi ? 900 : 700, .022, this.isIn ? .13 : .06, 4200); }
   clunk() { if (this.ctx) { this.burst(105, 48, .13, .30, 1100); this.burst(260, 120, .05, .12, 2600); } }
   // a trunk giving way, or stones breaking loose; then the blow
-  creak(type, k) { if (!this.ctx) return; const n = type === 'tree' ? 7 : 5; for (let i = 0; i < n; i++) setTimeout(() => this.ctx && this.burst(type === 'tree' ? 520 - i * 40 : 90, type === 'tree' ? 180 : 50, .05 + .05 * i, (.10 + .05 * i) * k, type === 'tree' ? 3800 : 900), i * i * 38 + 60 * Math.random()); }
+  snap(type, k) { if (!this.ctx) return; const n = type === 'tree' ? 7 : 5; for (let i = 0; i < n; i++) setTimeout(() => this.ctx && this.burst(type === 'tree' ? 520 - i * 40 : 90, type === 'tree' ? 180 : 50, .05 + .05 * i, (.10 + .05 * i) * k, type === 'tree' ? 3800 : 900), i * i * 38 + 60 * Math.random()); }
   crash(k) { if (!this.ctx) return; this.burst(78, 30, .7, .8 * k, 700); this.burst(0, 0, .9, .45 * k, 2600); }
   thump(k) { this.burst(95, 38, .28, .35 + .4 * k, 500 + 500 * k); }
   hit(speed) { if (!this.ctx || this.ctx.currentTime - this.last < .15) return; this.last = this.ctx.currentTime; const k = clamp(speed / 14, .1, 1); this.burst(140, 45, .3, .8 * k, 2600); this.burst(0, 0, .5, .35 * k, 900); }

@@ -15,7 +15,7 @@ export class Hazards {
       let s = this.state.get(h.id); if (!s) this.state.set(h.id, s = { t: h.live && !still ? 0 : 1, a: .03, w: 0, on: false, new: true }); const fresh = s.new; s.new = false;
       const dx = h.x - me.p.x, dz = h.z - me.p.z, d = Math.hypot(dx, dz); if (fresh && d < 45) s.t = 1;      // never appears out of nowhere right in front of the car
       if (still && s.t < 1) s.t = 1;
-      if (s.t < 1 && !s.on && d < clamp(12 + me.speed * 3.4, 30, 62) && dx * me.v.x + dz * me.v.z > 0) { s.on = true; this.sound.creak?.(h.type, clamp(1 - d / 90, .3, 1)); }
+      if (s.t < 1 && !s.on && d < clamp(12 + me.speed * 3.4, 30, 62) && dx * me.v.x + dz * me.v.z > 0) { s.on = true; this.sound.snap?.(h.type, clamp(1 - d / 90, .3, 1)); }
       const nx = Math.cos(h.yaw) * h.side, nz = -Math.sin(h.yaw) * h.side;      // from the middle of the road out to its side
       if (h.type === 'tree') {
         const L = 7 * h.s, r = L + h.tip, bx = h.x + nx * r, bz = h.z + nz * r, tx = h.x + nx * h.tip, tz = h.z + nz * h.tip, by = s.by ??= heightFast(bx, bz), ty = s.ty ??= heightFast(tx, tz), end = Math.PI / 2 - Math.atan2(ty + .22 - by, L);

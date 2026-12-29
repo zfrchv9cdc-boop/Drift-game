@@ -280,7 +280,7 @@ export function makeTerrain(cells) {
     ['fragmentShader', 'lights_fragment_begin', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color*=gSun;'), 'replace'],   // baked shade dims the sun only, never the headlamps
     ['fragmentShader', 'dithering_fragment', 'gl_FragColor.a=1.-clamp(gMir,0.,1.);', 'after'],
     ['fragmentShader', 'aomap_fragment', /* glsl */`{ vec3 Ls=normalize(vec3(uSun.x,.3,uSun.z)); float side=clamp(1.+1.6*(dot(gN,Ls)-Ls.y),.5,1.7); reflectedLight.indirectDiffuse*=mix(side,1.,gSun*.7);
-      reflectedLight.directDiffuse*=mix(1.,gAO,.5); reflectedLight.indirectDiffuse*=gAO; reflectedLight.indirectSpecular*=mix(gAO*.5,1.,gWet);
+      { vec3 q=reflectedLight.directSpecular; reflectedLight.directSpecular=q/(1.+.9*max(q.r,max(q.g,q.b))); } reflectedLight.directDiffuse*=mix(1.,gAO,.5); reflectedLight.indirectDiffuse*=gAO; reflectedLight.indirectSpecular*=mix(gAO*.5,1.,gWet);
       // light travels through snow: soft wrap past the shadow edge, blue glow in ruts and shade
       float nl=dot(gN,uSun), wrap=max(0.,(nl+.45)/1.45)-max(nl,0.); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.55,.75,1.)*uSunCol*uSunI*gSnow*(wrap*.30*mix(.35,1.,gSun)+.035*(1.-gSun));
       reflectedLight.directDiffuse+=gGlint*uSunCol*uSunI*1.3*gSun;
