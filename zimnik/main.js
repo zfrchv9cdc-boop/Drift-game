@@ -1,7 +1,7 @@
 // Game engine: loading, loop, input, cameras, modes.
 import { view as page, turnStyles, touchAt } from './turn.js';
 import * as THREE from 'three';
-import { NOW, WATER, tarBand, wildBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
+import { setSeed, NOW, WATER, tarBand, wildBand, makeTextures, makeTerrain, makeSky, sunAt, heightFast, trackX, trackDir, stream as streamDist, lakesNear, siteAt, U, clamp, lerp, LITE, FAST, loadSkies, scatter, detail, Stream } from './world.js';
 import { Weather, LABEL } from './weather.js';
 import { SPECS } from './specs.js';
 import { Vehicle, ruts, solids } from './physics.js';
@@ -21,6 +21,7 @@ import { Yard } from './yard.js';
 import { makeWater } from './water.js';
 import * as Tex from './textures.js';
 
+setSeed((Math.random() * 2 ** 31) | 0);      // a new road every time the game is opened
 const store = { get(k, d) { try { return localStorage.getItem('zimnik-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('zimnik-' + k, v); } catch {} } };
 const quality = LITE ? 'low' : 'high';
 const Q = { high: { res: 2048, win: 88, cells: 420, grains: 9000, dust: 420, shadow: 2048, log: 240000, q: 1, px: 1.75 }, low: { res: 1536, win: 64, cells: 250, grains: 4200, dust: 220, shadow: 1536, log: 110000, q: 0, px: 1.5 } }[quality];
@@ -153,6 +154,7 @@ function input(dt) {
 const told = {}; function strain(dt, v, drive) {
   const say = (k, on, off, text) => { if (on && !told[k]) { told[k] = true; if (drive) hud.toast(text, 'bad'); } else if (off) told[k] = false; };
   say('hot', v.temp > 108, v.temp < 98, 'Engine is boiling: ease off'); say('worn', v.wear > .45, v.wear < .3, 'Engine is damaged: Reset repairs it');
+  const nose = 2 * (v.q.y * v.q.z - v.q.w * v.q.x); told.t = nose > .2 && v.speed < 1.4 && v.fill > .5 && !v.low && !v.rev ? (told.t || 0) + dt : 0; say('steep', told.t > 1, nose < .1, 'Too steep for high gear: press 4L');
   const k = Math.max((v.temp - 105) / 8, v.wear - .4); if (k > 0 && Math.random() < dt * 22 * Math.min(1, k)) { const y = v.yaw(); fx.d.add(v.p.x + Math.sin(y) * 1.5, v.p.y + .45, v.p.z + Math.cos(y) * 1.5, v.v.x * .6, .9, v.v.z * .6, .16, 1.5, 0, .7); }
 }
 /* ---------- one frame of simulation ---------- */

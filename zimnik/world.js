@@ -13,7 +13,7 @@ const POM_LITE = /* glsl */`      if(dist<15.&&uPbrK>0.){ vec3 V=normalize(camer
 
 import * as Land from './land.js';
 export * from './land.js';
-import { N, CELL, SIZE, HALF, TILE, TM, WATER, H, SURF, TREES, KIND, rng, noise, fbm, clamp, lerp, smooth, farHeight, trackX, putTile, missing, makeTile, bakeSun, tileOf } from './land.js';
+import { SEED, N, CELL, SIZE, HALF, TILE, TM, WATER, H, SURF, TREES, KIND, rng, noise, fbm, clamp, lerp, smooth, farHeight, trackX, putTile, missing, makeTile, bakeSun, tileOf } from './land.js';
 
 /* ---------- time of day ---------- */
 const C = h => new THREE.Color(h);
@@ -131,7 +131,7 @@ export class Stream {
   constructor(renderer) { this.r = renderer; this.at = new THREE.Vector2(1e9, 0); this.queue = []; this.sun = null; this.count = 0; this.ready = false; this.pos = new THREE.Vector2(); this.stamp = 0;
     const part = (type, fmt, Arr, ch) => { const t = new THREE.DataTexture(new Arr(TILE * TILE * ch), TILE, TILE, fmt, type); t.needsUpdate = true; return t; };
     this.pH = part(THREE.FloatType, THREE.RedFormat, Float32Array, 1); this.pS = part(THREE.HalfFloatType, THREE.RGBAFormat, Uint16Array, 4); this.pP = part(THREE.UnsignedByteType, THREE.RGBAFormat, Uint8Array, 4);
-    try { this.w = new Worker(new URL('./landworker.js', import.meta.url), { type: 'module' }); this.w.onmessage = e => { this.alive = true; const d = e.data; if (d.tile) this.queue.push(d.tile); else this.bake = d; }; this.w.onerror = () => { this.w = null; }; } catch { this.w = null; } }
+    try { this.w = new Worker(new URL('./landworker.js', import.meta.url), { type: 'module' }); this.w.onmessage = e => { this.alive = true; const d = e.data; if (d.tile) this.queue.push(d.tile); else this.bake = d; }; this.w.onerror = () => { this.w = null; }; this.w.postMessage({ seed: SEED }); } catch { this.w = null; } }
   light(v) { if (this.sun && this.sun.distanceTo(v) < .022) return; this.sun = (this.sun || new THREE.Vector3()).copy(v); this.w ? this.w.postMessage({ sun: v.toArray() }) : this.dirty = true; }
   put(t) { if (!t.hf) dress(t); const [a, b] = putTile(t); this.pos.set(a, b); this.count++; for (const [src, dst, arr] of [[this.pH, U.uHmap, t.h], [this.pS, U.uSurf, t.hf], [this.pP, U.uSplat, t.sp]]) { const d = dst.value.image.data, c = arr.length / TILE / TILE; if (arr !== t.h) for (let j = 0; j < TILE; j++) d.set(arr.subarray(j * TILE * c, (j + 1) * TILE * c), ((b + j) * N + a) * c); if (!this.ready) continue; src.image.data.set(arr); this.r.copyTextureToTexture(src, dst.value, null, this.pos); } }
   shade(d) { if (this.ready) { for (const [u, a] of [[U.uSlope, d.slope], [U.uShade, d.shade]]) { u.value.image.data = a; u.value.needsUpdate = true; } } else { U.uSlope.value.image.data = d.slope; U.uShade.value.image.data = d.shade; U.uSlope.value.needsUpdate = U.uShade.value.needsUpdate = true; } }

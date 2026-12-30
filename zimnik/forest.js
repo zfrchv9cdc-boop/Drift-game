@@ -539,7 +539,7 @@ function* plantGround(ch, T) {
   ch.ng = 0;
   const mx = T.trackX(0), clear = (x, z) => (x - mx) ** 2 + z * z < 81, add = (k, x, z, s, yaw, sink = 0) => { if (ch.ng < GROUND_CAP && !clear(x, z)) put(ch.ground, ch.ng++, x, T.heightAt(x, z) - sink, z, s, yaw, k, .8 + .4 * R(), 0); };
   for (let j = 0; j < n; j++, yield) for (let i = 0; i < n; i++) {
-    const x = x0 + (i + R()) * (CH / n), z = z0 + (j + R()) * (CH / n), lat = Math.abs(x - T.trackX(z)), d = T.forestAt(x, z), u = R(), s = .65 + .75 * R(), yaw = R() * TAU;
+    const x = x0 + (i + R()) * (CH / n), z = z0 + (j + R()) * (CH / n), lat = Math.abs(x - T.trackX(z)) * Math.cos(T.trackDir(z)), d = T.forestAt(x, z), u = R(), s = .65 + .75 * R(), yaw = R() * TAU;
     const verge = lat > 3 && lat < 13;
     if (d < .03 && !verge) continue;
     if (lat > 3.6 && T.wildAt && T.wildAt(x, z) > .5) { const q = R(); if (q < .035) { add(6, x, z, .7 + 1.5 * R(), yaw, .2); continue; } if (q < .055) { add(5, x, z, s * 1.2, yaw, .03); continue; } if (q < .085) { const dx = Math.cos(yaw) * 2.1 * s, dz = -Math.sin(yaw) * 2.1 * s; if (Math.abs(x + dx - T.trackX(z + dz)) > 3.4 && Math.abs(x - dx - T.trackX(z - dz)) > 3.4) { const h0 = T.heightAt(x - dx, z - dz), h1 = T.heightAt(x + dx, z + dz); if (ch.ng < GROUND_CAP && !clear(x, z)) put(ch.ground, ch.ng++, x, (h0 + h1) / 2 - .06, z, s, yaw, 4, .8 + .4 * R(), Math.atan2(h1 - h0, 4.2 * s)); } continue; } }
@@ -548,7 +548,7 @@ function* plantGround(ch, T) {
   }
   // stones kicked to the edges of the track, more where the ground is stony
   for (let z = z0; z < z0 + CH; z += .7, yield) for (const side of [-1, 1]) {
-    const lat = side * (1.9 + 2.2 * R() * R()), x = T.trackX(z) + lat, u = R(), s = .5 + R() * R() * 1.5; if (x < x0 || x >= x0 + CH || T.tarAt && T.tarAt(z) > .3 && Math.abs(lat) < 3.2) continue;
+    const lat = side * (1.9 + 2.2 * R() * R()), x = T.trackX(z) + lat / Math.cos(T.trackDir(z)), u = R(), s = .5 + R() * R() * 1.5; if (x < x0 || x >= x0 + CH || T.tarAt && T.tarAt(z) > .3 && Math.abs(lat) < 3.2) continue;
     const rough = T.surfaceAt ? T.surfaceAt(x, z, sf).rough : .4;
     if (u < .08 + .25 * rough) add(7, x, z + R() * .5, s, R() * TAU, .04 * s); else if (u > .93 && Math.abs(lat) > 2.6) add(2, x, z, s * .6, R() * TAU, .04);
   }
